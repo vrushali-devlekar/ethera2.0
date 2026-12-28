@@ -116,14 +116,14 @@ export default function Settings() {
 
     if (loading) {
         return (
-            <div className="flex h-screen bg-[#050505] text-white font-sans items-center justify-center">
+            <div className="flex h-screen bg-[#111113] text-white font-studio items-center justify-center">
                 <Loader2 size={32} className="animate-spin text-[#22c55e]" />
             </div>
         );
     }
 
     return (
-        <div className="flex h-screen bg-[#050505] text-white font-sans overflow-hidden">
+        <div className="flex h-screen bg-[#111113] text-white font-studio overflow-hidden">
             <Sidebar isCollapsed={isCollapsed} toggleSidebar={toggleSidebar} navMode={navMode} toggleNavMode={toggleNavMode} />
             <Dock navMode={navMode} toggleNavMode={toggleNavMode} />
 

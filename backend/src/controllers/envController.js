@@ -16,8 +16,9 @@ exports.addEnvVar = asyncHandler(async (req, res) => {
     const project = await Project.findOne({ _id: projectId, owner: req.user.id });
     if (!project) return res.status(404).json({ message: 'Project not found' });
 
-    // 🌟 SDE Magic: Encrypt the value before saving
-    const { encryptedValue, iv } = encrypt(value);
+    // 🌟 SDE Magic: Encrypt the value with AES-256-GCM before saving
+    const encryptedValue = encrypt(value);
+    const iv = 'gcm-v1';
 
     // Check agar key pehle se hai toh update karo, warna add karo
     const existingIndex = project.envVars.findIndex(env => env.key === key);

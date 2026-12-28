@@ -23,6 +23,6 @@ export default defineConfig({
     chunkSizeWarningLimit: 1000
   },
   optimizeDeps: {
-    include: ['react', 'react-dom', 'framer-motion']
+    include: ['react', 'react-dom', 'framer-motion', 'lenis', 'three', '@react-three/fiber', '@react-three/drei']
   }
 })

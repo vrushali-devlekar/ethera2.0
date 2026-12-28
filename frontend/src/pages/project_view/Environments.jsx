@@ -85,23 +85,23 @@ export default function Environments() {
   }, []);
 
   const filteredEnvironments = useMemo(() => {
-    return workspaceData.environments.filter((env) => {
-      const q = searchQuery.toLowerCase();
+    const q = (searchQuery || "").toLowerCase();
+    return (workspaceData.environments || []).filter((env) => {
       return (
-        env.name.toLowerCase().includes(q) ||
-        env.project.toLowerCase().includes(q) ||
-        env.branch.toLowerCase().includes(q)
+        String(env?.name || "").toLowerCase().includes(q) ||
+        String(env?.project || env?.projectName || "").toLowerCase().includes(q) ||
+        String(env?.branch || "").toLowerCase().includes(q)
       );
     });
   }, [workspaceData.environments, searchQuery]);
 
   const filteredEnvVars = useMemo(() => {
-    return workspaceData.envVars.filter((env) => {
-      const q = searchQuery.toLowerCase();
+    const q = (searchQuery || "").toLowerCase();
+    return (workspaceData.envVars || []).filter((env) => {
       return (
-        env.key.toLowerCase().includes(q) ||
-        env.projectName.toLowerCase().includes(q) ||
-        env.branch.toLowerCase().includes(q)
+        String(env?.key || "").toLowerCase().includes(q) ||
+        String(env?.projectName || env?.project || "").toLowerCase().includes(q) ||
+        String(env?.branch || "").toLowerCase().includes(q)
       );
     });
   }, [workspaceData.envVars, searchQuery]);
@@ -156,7 +156,7 @@ export default function Environments() {
   };
 
   return (
-    <div className="flex h-screen bg-[#050505] text-white font-sans overflow-hidden">
+    <div className="flex h-screen bg-[#111113] text-white font-studio overflow-hidden">
       <Sidebar isCollapsed={isCollapsed} toggleSidebar={toggleSidebar} navMode={navMode} toggleNavMode={toggleNavMode} />
       <Dock navMode={navMode} toggleNavMode={toggleNavMode} />
       <PageWrapper navMode={navMode} isCollapsed={isCollapsed}>

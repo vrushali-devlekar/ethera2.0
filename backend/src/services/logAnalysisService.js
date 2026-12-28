@@ -190,12 +190,41 @@ const invokeProviderWithKeyRotation = async (provider, promptTemplate, variables
     throw new Error(`${selected.toUpperCase()} has no usable API keys configured in ${envName}`);
 };
 
+const AI_TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS || 20000);
+const stripAnsi = (str) => String(str || '').replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '');
+
+const withTimeout = (promise, timeoutMs = AI_TIMEOUT_MS) =>
+    new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+            reject(new Error(`AI provider timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
+        promise
+            .then((res) => {
+                clearTimeout(timer);
+                resolve(res);
+            })
+            .catch((err) => {
+                clearTimeout(timer);
+                reject(err);
+            });
+    });
+
 const analyzeLogsWithProvider = async (logs, provider = 'mistral', question = '') => {
     const { PromptTemplate } = require('@langchain/core/prompts');
 
-    const logsToAnalyze = Array.isArray(logs)
-        ? logs.slice(-200).join('\n')
-        : String(logs || '').split('\n').slice(-200).join('\n');
+    const rawLines = Array.isArray(logs)
+        ? logs.map(stripAnsi)
+        : stripAnsi(logs).split(/\r?\n/);
+
+    // Focus on the last 200 lines (or window around the last error line)
+    const errIdx = rawLines.findLastIndex((l) => /error|err!|failed|exception/i.test(l));
+    let windowed = rawLines.slice(-200);
+    if (errIdx !== -1 && rawLines.length > 200) {
+        const start = Math.max(0, errIdx - 120);
+        const end = Math.min(rawLines.length, errIdx + 80);
+        windowed = rawLines.slice(start, end);
+    }
+    const logsToAnalyze = windowed.join('\n');
 
     const isFollowUp = Boolean(question && String(question).trim());
 
@@ -224,10 +253,12 @@ Deployment Logs:
 {logs}`;
 
     const promptTemplate = PromptTemplate.fromTemplate(promptText);
-    const response = await invokeProviderWithKeyRotation(provider, promptTemplate, {
-        logs: logsToAnalyze,
-        question: String(question || '').trim()
-    });
+    const response = await withTimeout(
+        invokeProviderWithKeyRotation(provider, promptTemplate, {
+            logs: logsToAnalyze,
+            question: String(question || '').trim()
+        })
+    );
 
     if (isFollowUp) {
         const markdown = normalizeModelContent(response.content) || '';

@@ -1,14 +1,15 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { useSidebar } from "../../hooks/useSidebar";
 import Sidebar from "../../components/layout/Sidebar";
 import Dock from "../../components/layout/Dock";
 import TopNav from "../../components/layout/TopNav";
 import PageWrapper from "../../components/layout/PageWrapper";
 import { useAuth } from "../../context/AuthContext";
+import { githubAuthUrl, updateCurrentUser } from "../../api/api";
 import GlassButton from "../../components/ui/GlassButton";
 import InputField from "../../components/ui/InputField";
 import { PageShell, PageHeader, Card, CardHeader, CardBody, AlertBanner } from "../../components/layout/PageLayout";
-import { Shield, Key, User, Mail, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { Shield, LogOut, User, Mail, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { motion } from "framer-motion";
 import { AVATAR_ASSET_MAP, DEFAULT_AVATAR_SRC, resolveAvatarSrc } from "../../utils/avatars";
 
@@ -21,10 +22,8 @@ const GithubIcon = ({ size = 20, className = "" }) => (
 
 export default function Account() {
   const { isCollapsed, toggleSidebar, navMode, toggleNavMode } = useSidebar();
-  const { user, avatar, updateAvatar } = useAuth();
-  const [alias, setAlias] = useState(user?.name || "SHERYIANS_SDE");
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
+  const { user, avatar, updateAvatar, logout } = useAuth();
+  const [alias, setAlias] = useState(user?.name || user?.username || "");
   const [message, setMessage] = useState({ text: "", type: "" });
   const [isUpdating, setIsUpdating] = useState(false);
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
@@ -32,20 +31,19 @@ export default function Account() {
   const availableAvatars = ["pf1.jpeg", "pf2.jpeg", "pf3.jpeg", "pf4.jpeg", "pf5.jpeg"];
   const avatarSrc = resolveAvatarSrc(avatar || user?.avatar || user?.avatarUrl);
 
-  const handleUpdateProfile = (e) => {
+  const handleUpdateProfile = async (e) => {
     e.preventDefault();
+    if (!alias.trim()) return;
     setIsUpdating(true);
-    setTimeout(() => { setMessage({ text: "Profile updated successfully.", type: "success" }); setIsUpdating(false); }, 1000);
-  };
-
-  const handlePasswordChange = (e) => {
-    e.preventDefault();
-    if (!currentPassword || !newPassword) { setMessage({ text: "Please enter both passwords.", type: "error" }); return; }
-    setIsUpdating(true);
-    setTimeout(() => {
-      setMessage({ text: "Password updated successfully.", type: "success" });
-      setCurrentPassword(""); setNewPassword(""); setIsUpdating(false);
-    }, 1000);
+    setMessage({ text: "", type: "" });
+    try {
+      await updateCurrentUser({ username: alias.trim() });
+      setMessage({ text: "Profile updated successfully.", type: "success" });
+    } catch (err) {
+      setMessage({ text: err.response?.data?.message || "Failed to update profile.", type: "error" });
+    } finally {
+      setIsUpdating(false);
+    }
   };
 
   return (
@@ -150,42 +148,45 @@ export default function Account() {
                           <p className="text-[11px] text-[#52525b] mt-0.5">Required for repo imports</p>
                         </div>
                       </div>
-                      {user?.githubAccessToken ? (
+                      {user?.githubConnected || user?.githubId ? (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-[#22c55e] bg-[#22c55e]/10 border border-[#22c55e]/20">
                           <span className="w-1.5 h-1.5 rounded-full bg-[#22c55e]" /> Connected
                         </span>
                       ) : (
-                        <GlassButton variant="secondary" className="h-8 px-4 text-xs">Connect</GlassButton>
+                        <GlassButton
+                          variant="secondary"
+                          className="h-8 px-4 text-xs"
+                          onClick={() => {
+                            window.location.href = githubAuthUrl;
+                          }}
+                        >
+                          Connect
+                        </GlassButton>
                       )}
                     </div>
                   </CardBody>
                 </Card>
               </motion.div>
 
-              {/* Change password */}
+              {/* Session */}
               <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: 0.14 }}>
-                <Card className="border-[#ef4444]/10">
-                  <CardHeader icon={Key} title="Change Password" />
+                <Card>
+                  <CardHeader icon={LogOut} title="Workspace Session" />
                   <CardBody>
-                    <form onSubmit={handlePasswordChange} className="flex flex-col gap-5">
-                      <InputField
-                        label="Current Password"
-                        type="password"
-                        value={currentPassword}
-                        onChange={(e) => setCurrentPassword(e.target.value)}
-                        placeholder="Enter current password"
-                      />
-                      <InputField
-                        label="New Password"
-                        type="password"
-                        value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
-                        placeholder="Enter new password"
-                      />
-                      <GlassButton type="submit" variant="danger" className="w-full h-10 border border-[#ef4444]/20">
-                        {isUpdating ? "Updating…" : "Update Password"}
-                      </GlassButton>
-                    </form>
+                    <p className="text-xs text-[#A1A1AA] mb-4">
+                      Signed in via GitHub OAuth ({user?.username || user?.name || "GitHub User"}).
+                    </p>
+                    <GlassButton
+                      type="button"
+                      variant="danger"
+                      className="w-full h-10"
+                      onClick={() => {
+                        logout();
+                        window.location.href = "/login";
+                      }}
+                    >
+                      <LogOut size={14} /> Sign Out
+                    </GlassButton>
                   </CardBody>
                 </Card>
               </motion.div>

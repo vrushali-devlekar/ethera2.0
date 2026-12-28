@@ -1,9 +1,11 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { NavLink } from "react-router-dom";
 import { ArrowRight, Check } from "lucide-react";
+import etheraLogo from "../../assets/ethera-logo.png";
 import p1 from "../../assets/p1.jpeg";
 import p2 from "../../assets/p2.jpeg";
 import p5 from "../../assets/p5.jpeg";
+import { SectionReveal, StaggerGroup, StaggerItem } from "./MotionPrimitives";
 
 const Footer = () => {
   const currentYear = new Date().getFullYear();
@@ -76,73 +78,77 @@ const Footer = () => {
   return (
     <div className="w-full bg-[#18181B] text-white font-studio">
       {/* 1. LIGHT TESTIMONIALS CARD SECTION */}
-      <section className="max-w-[1200px] mx-auto px-6 md:px-10 pb-16">
-        <div className="relative rounded-[28px] bg-[#F3F3F5] text-[#121214] p-8 sm:p-12 md:p-14 overflow-hidden">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-            {/* Left Heading */}
-            <div className="lg:col-span-4 space-y-3">
-              <div className="inline-flex items-center gap-2 text-xs font-medium text-[#52525B]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#121214]" />
-                <span>Testimonials</span>
-              </div>
-              <h2 className="text-3xl sm:text-4xl font-medium tracking-[-0.03em] leading-[1.08] text-[#121214]">
-                Don&apos;t just <br /> take our <br /> word for it.
-              </h2>
-              <p className="text-xs text-[#52525B] pt-1">
-                Read what engineers shipping on Ethera say.
-              </p>
-            </div>
-
-            {/* Right Staggered White Cards (Matching Reference Masonry) */}
-            <div className="lg:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-              <div className="bg-white rounded-2xl p-6 shadow-sm border border-black/[0.04] md:mt-8">
-                <p className="text-[12.5px] text-[#27272A] leading-relaxed mb-5">
-                  &ldquo;{testimonials[0].quote}&rdquo;
-                </p>
-                <div className="flex items-center gap-3">
-                  <img
-                    src={testimonials[0].avatar}
-                    alt={testimonials[0].name}
-                    className="w-8 h-8 rounded-full object-cover"
-                  />
-                  <div>
-                    <div className="text-xs font-semibold text-[#121214]">{testimonials[0].name}</div>
-                    <div className="text-[10.5px] text-[#71717A]">{testimonials[0].role}</div>
-                  </div>
+      <section className="max-w-[1200px] mx-auto px-5 sm:px-6 md:px-10 pb-16">
+        <SectionReveal>
+          <div className="relative rounded-[28px] bg-[#F3F3F5] text-[#121214] p-8 sm:p-12 md:p-14 overflow-hidden">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+              {/* Left Heading */}
+              <div className="lg:col-span-4 space-y-3">
+                <div className="inline-flex items-center gap-2 text-xs font-medium text-[#52525B]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#121214]" />
+                  <span>Testimonials</span>
                 </div>
+                <h2 className="text-3xl sm:text-4xl font-medium tracking-[-0.03em] leading-[1.08] text-[#121214]">
+                  Don&apos;t just <br /> take our <br /> word for it.
+                </h2>
+                <p className="text-xs text-[#52525B] pt-1">
+                  Read what engineers shipping on Ethera say.
+                </p>
               </div>
 
-              <div className="space-y-4">
-                {testimonials.slice(1).map((t) => (
-                  <div
-                    key={t.name}
-                    className="bg-white rounded-2xl p-6 shadow-sm border border-black/[0.04]"
-                  >
+              {/* Right Staggered Masonry White Cards */}
+              <StaggerGroup stagger={0.1} className="lg:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                <StaggerItem y={22} className="md:mt-8">
+                  <div className="bg-white rounded-2xl p-6 shadow-sm border border-black/[0.04] hover:shadow-md transition-shadow">
                     <p className="text-[12.5px] text-[#27272A] leading-relaxed mb-5">
-                      &ldquo;{t.quote}&rdquo;
+                      &ldquo;{testimonials[0].quote}&rdquo;
                     </p>
                     <div className="flex items-center gap-3">
                       <img
-                        src={t.avatar}
-                        alt={t.name}
+                        src={testimonials[0].avatar}
+                        alt={testimonials[0].name}
                         className="w-8 h-8 rounded-full object-cover"
                       />
                       <div>
-                        <div className="text-xs font-semibold text-[#121214]">{t.name}</div>
-                        <div className="text-[10.5px] text-[#71717A]">{t.role}</div>
+                        <div className="text-xs font-semibold text-[#121214]">{testimonials[0].name}</div>
+                        <div className="text-[10.5px] text-[#71717A]">{testimonials[0].role}</div>
                       </div>
                     </div>
                   </div>
-                ))}
-              </div>
+                </StaggerItem>
+
+                <div className="space-y-4">
+                  {testimonials.slice(1).map((t) => (
+                    <StaggerItem key={t.name} y={22}>
+                      <div className="bg-white rounded-2xl p-6 shadow-sm border border-black/[0.04] hover:shadow-md transition-shadow">
+                        <p className="text-[12.5px] text-[#27272A] leading-relaxed mb-5">
+                          &ldquo;{t.quote}&rdquo;
+                        </p>
+                        <div className="flex items-center gap-3">
+                          <img
+                            src={t.avatar}
+                            alt={t.name}
+                            className="w-8 h-8 rounded-full object-cover"
+                          />
+                          <div>
+                            <div className="text-xs font-semibold text-[#121214]">{t.name}</div>
+                            <div className="text-[10.5px] text-[#71717A]">{t.role}</div>
+                          </div>
+                        </div>
+                      </div>
+                    </StaggerItem>
+                  ))}
+                </div>
+              </StaggerGroup>
             </div>
           </div>
-        </div>
+        </SectionReveal>
       </section>
 
       {/* 2. DEVELOPER COMMUNITY SECTION */}
-      <section className="max-w-[1200px] mx-auto px-6 md:px-10 py-14 md:py-20">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+      <section className="max-w-[1200px] mx-auto px-5 sm:px-6 md:px-10 py-14 md:py-20">
+        <SectionReveal>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div className="lg:col-span-5 space-y-5">
             <div className="inline-flex items-center gap-2 text-xs text-[#A1A1AA]">
               <span className="w-1.5 h-1.5 rounded-full bg-[#CFA5F5]" />
@@ -185,8 +191,9 @@ const Footer = () => {
                 alt="Developer"
                 className="hidden sm:block absolute bottom-8 right-12 w-10 h-10 rounded-lg object-cover border border-white/15"
               />
-              <div className="absolute top-7 right-12 px-3 py-1 rounded-lg bg-[#CFA5F5] text-[#121214] text-xs font-semibold">
-                ethera
+              <div className="absolute top-7 right-12 px-2.5 py-1.5 rounded-lg bg-[#161619] border border-white/15 inline-flex items-center gap-1.5 text-white text-xs font-semibold">
+                <img src={etheraLogo} alt="Ethera" className="w-4 h-4 object-contain" />
+                <span>ethera</span>
               </div>
 
               <div className="relative z-10 max-w-xs bg-[#CFA5F5] text-[#121214] rounded-xl p-4 shadow-2xl">
@@ -199,11 +206,12 @@ const Footer = () => {
             </div>
           </div>
         </div>
+        </SectionReveal>
       </section>
 
-      {/* 3. FULL-WIDTH LAVENDER CTA MARQUEE BANNER */}
-      <div className="relative w-full bg-[#CFA5F5] text-[#121214] py-4 overflow-hidden">
-        <div className="animate-marquee flex items-center gap-10 whitespace-nowrap select-none">
+      {/* 3. FULL-WIDTH LAVENDER CTA MARQUEE BANNER (pauses gently on hover) */}
+      <div className="group relative w-full bg-[#CFA5F5] text-[#121214] py-4 overflow-hidden">
+        <div className="animate-marquee group-hover:[animation-play-state:paused] flex items-center gap-10 whitespace-nowrap select-none">
           {[...Array(8)].map((_, idx) => (
             <div key={idx} className="flex items-center gap-10">
               <span className="text-2xl sm:text-3xl font-medium tracking-tight">
@@ -227,12 +235,16 @@ const Footer = () => {
       </div>
 
       {/* 4. DARK STUDIO FOOTER */}
-      <footer className="w-full bg-[#0B0B0D] text-white pt-14 pb-8">
+      <footer className="relative w-full bg-[#0B0B0D] text-white pt-14 pb-8">
+        {/* Stepped Center Notch from Lavender Marquee */}
+        <div className="hidden md:block absolute top-0 left-1/2 -translate-x-1/2 w-5 h-10 bg-[#CFA5F5] rounded-b-full" />
+
         <div className="max-w-[1200px] mx-auto px-6 md:px-10">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 pb-12 border-b border-white/[0.06]">
             {/* Left: Brand & Updates Form */}
             <div className="lg:col-span-5 space-y-5">
-              <NavLink to="/" className="inline-flex items-center">
+              <NavLink to="/" className="inline-flex items-center gap-2.5">
+                <img src={etheraLogo} alt="Ethera" className="w-7 h-7 object-contain" />
                 <span className="text-xl font-semibold tracking-tight text-white hover:text-[#CFA5F5] transition-colors">
                   ethera
                 </span>

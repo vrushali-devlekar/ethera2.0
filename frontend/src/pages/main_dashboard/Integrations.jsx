@@ -148,7 +148,7 @@ export default function Integrations() {
 
   if (!projectId) {
     return (
-      <div className="flex h-screen bg-[#050505] text-white overflow-hidden">
+      <div className="flex h-screen bg-[#111113] text-white overflow-hidden">
         <Sidebar isCollapsed={isCollapsed} toggleSidebar={toggleSidebar} navMode={navMode} toggleNavMode={toggleNavMode} />
         <Dock navMode={navMode} toggleNavMode={toggleNavMode} />
         <PageWrapper navMode={navMode} isCollapsed={isCollapsed}>
@@ -173,7 +173,7 @@ export default function Integrations() {
   }
 
   return (
-    <div className="flex h-screen bg-[#050505] text-white font-sans overflow-hidden">
+    <div className="flex h-screen bg-[#111113] text-white font-studio overflow-hidden">
       <Sidebar isCollapsed={isCollapsed} toggleSidebar={toggleSidebar} navMode={navMode} toggleNavMode={toggleNavMode} />
       <Dock navMode={navMode} toggleNavMode={toggleNavMode} />
       <PageWrapper navMode={navMode} isCollapsed={isCollapsed}>
@@ -314,7 +314,7 @@ export default function Integrations() {
                       value={configValue}
                       onChange={(e) => setConfigValue(e.target.value)}
                       placeholder={modalConfig.placeholder}
-                      className="w-full h-14 bg-[#050505] border border-white/[0.08] group-hover:border-white/[0.15] focus:border-white/[0.3] rounded-2xl px-5 text-sm transition-all focus:outline-none font-mono"
+                      className="w-full h-14 bg-[#111113] border border-white/[0.08] group-hover:border-white/[0.15] focus:border-white/[0.3] rounded-2xl px-5 text-sm transition-all focus:outline-none font-mono"
                     />
                   </div>
                   <p className="text-[11px] text-[#52525b] mt-3 leading-relaxed">

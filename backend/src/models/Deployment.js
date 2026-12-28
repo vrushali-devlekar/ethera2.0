@@ -18,7 +18,7 @@ const deploymentSchema = new mongoose.Schema({
     },
     status: {
         type: String,
-        enum: ['queued', 'building', 'running', 'failed', 'stopped', 'rolling_back'],
+        enum: ['queued', 'building', 'running', 'deployed', 'success', 'failed', 'stopped', 'rolling_back'],
         default: 'queued'
     },
     commitHash: { type: String },
@@ -29,8 +29,14 @@ const deploymentSchema = new mongoose.Schema({
         max: 4000
     },
     containerId: { type: String },
+    imageTag: { type: String },
     buildDuration: { type: Number }, // in milliseconds
     errorMessage: { type: String },
+    aiAnalysis: {
+        provider: { type: String },
+        result: { type: mongoose.Schema.Types.Mixed },
+        analyzedAt: { type: Date }
+    },
     logs: [{ type: String }], // Legacy / Combined
     buildLogs: [{ type: String }],
     runtimeLogs: [{ type: String }],

@@ -25,7 +25,7 @@ export default function AIModal({ deploymentId, isOpen, onClose }) {
   const buildAnalyzeUrl = (id) => buildApiUrl(`/deployments/${id}/analyze/stream`);
   const getRequestHeaders = () => ({
     "Content-Type": "application/json",
-    Authorization: `Bearer ${localStorage.getItem("token") || ""}`,
+    Authorization: `Bearer ${localStorage.getItem("ethera_token") || ""}`,
   });
 
   useEffect(() => {

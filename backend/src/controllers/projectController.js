@@ -11,7 +11,8 @@ exports.getUserRepos = asyncHandler(async (req, res) => {
     const searchQuery = req.query.search ? req.query.search.toLowerCase() : '';
 
     const user = await User.findById(userId).select('+githubAccessToken');
-    if (!user || !user.githubAccessToken) {
+    const githubToken = user?.getDecryptedGithubToken();
+    if (!user || !githubToken) {
         // Return 400 instead of 401 to prevent global auth interceptor from redirecting
         return res.status(400).json({ 
             success: false, 
@@ -19,7 +20,7 @@ exports.getUserRepos = asyncHandler(async (req, res) => {
         });
     }
 
-    let repos = await fetchUserRepos(user.githubAccessToken);
+    let repos = await fetchUserRepos(githubToken);
     if (searchQuery) {
         repos = repos.filter(repo => repo.name.toLowerCase().includes(searchQuery));
     }

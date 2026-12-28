@@ -1,78 +1,66 @@
 // server.js
-const path = require("path");
-const dotenv = require("dotenv");
-const nodeEnv = process.env.NODE_ENV || "development";
-dotenv.config({ path: path.resolve(__dirname, ".env") });
+const path = require('path');
+const dotenv = require('dotenv');
+
+const nodeEnv = process.env.NODE_ENV || 'development';
+dotenv.config({ path: path.resolve(__dirname, '.env') });
 dotenv.config({
   path: path.resolve(__dirname, `.env.${nodeEnv}`),
   override: true,
 });
-const app = require("./src/app.js");
-const connectDB = require("./src/config/db");
-const http = require("http"); // Node ka in-built HTTP module
-const socketIo = require("socket.io"); // Socket.io
+
+const http = require('http');
+const mongoose = require('mongoose');
+const app = require('./src/app.js');
+const connectDB = require('./src/config/db');
+const { initSocket } = require('./src/socket');
+const { closeQueue } = require('./src/queues/deploymentQueue');
 
 const PORT = process.env.PORT || 5000;
 
-// Connect to the database
 connectDB();
 
-// 🌟 STEP 1: Express app ko HTTP server mein wrap karo
 const server = http.createServer(app);
+const { closeSocket } = initSocket(server, app);
 
-// 🌟 STEP 2: Socket.io ko HTTP server ke sath initialize karo
-const io = socketIo(server, {
-  pingTimeout: 60000,
-  pingInterval: 25000,
-  cors: {
-    origin: (origin, callback) => {
-      const allowed = [
-        process.env.FRONTEND_URL,
-        "http://localhost:5173",
-        "http://localhost:5174",
-        "http://localhost:5175",
-        "http://127.0.0.1:5173",
-        "http://127.0.0.1:5174",
-        "http://127.0.0.1:5175",
-      ].filter(Boolean);
-      if (!origin || allowed.includes(origin)) {
-        callback(null, true);
-      } else {
-        callback(new Error("Not allowed by CORS"));
-      }
-    },
-    methods: ["GET", "POST"],
-    credentials: true,
-  },
+server.on('error', (err) => {
+  if (err.code === 'EADDRINUSE') {
+    console.error(`[server] Port ${PORT} is already in use. Close the existing process using port ${PORT} or change PORT in backend/.env.`);
+    process.exit(1);
+  }
+  console.error('[server] HTTP server error:', err);
+  process.exit(1);
 });
 
-// 🌟 STEP 3: Socket Room & Connection Logic
-io.on("connection", (socket) => {
-  console.log("🔌 New Client Connected:", socket.id);
-
-  // Jab frontend bolega: "Mujhe is deployment ke logs dekhne hain"
-  socket.on("join:deployment", (deploymentId) => {
-    const roomName = `dep:${deploymentId}`;
-    socket.join(roomName);
-    console.log(`👤 Client ${socket.id} joined room: ${roomName}`);
-  });
-
-  // Jab frontend page chhod dega
-  socket.on("leave:deployment", (deploymentId) => {
-    const roomName = `dep:${deploymentId}`;
-    socket.leave(roomName);
-    console.log(`👤 Client ${socket.id} left room: ${roomName}`);
-  });
-
-  socket.on("disconnect", () => {
-    console.log("❌ Client Disconnected:", socket.id);
-  });
-});
-
-// 🌟 STEP 4: Deployment Engine (Controller) tak 'io' pahunchane ka tareeqa
-app.set("io", io);
-
-// 🌟 STEP 5: Start the server (app.listen ki jagah server.listen aayega)
 server.listen(PORT, () => {
-  console.log(`Server & WebSockets running perfectly on port ${PORT}`);
+  console.log(`Server & WebSockets running on port ${PORT}`);
 });
+
+let isShuttingDown = false;
+const gracefulShutdown = async (signal) => {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  console.log(`[server] Received ${signal}. Starting graceful shutdown...`);
+
+  const forceTimer = setTimeout(() => {
+    console.error('[server] Forced exit after 10s shutdown timeout');
+    process.exit(1);
+  }, 10000);
+  forceTimer.unref();
+
+  try {
+    await new Promise((resolve) => server.close(() => resolve()));
+    await closeSocket();
+    await closeQueue();
+    await mongoose.connection.close();
+    console.log('[server] Shutdown complete.');
+    process.exit(0);
+  } catch (err) {
+    console.error('[server] Error during shutdown:', err.message);
+    process.exit(1);
+  }
+};
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+process.once('SIGUSR2', () => gracefulShutdown('SIGUSR2'));

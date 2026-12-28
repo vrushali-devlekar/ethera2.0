@@ -17,6 +17,8 @@ const integrationRoutes = require('./routes/integrationRoutes');
 const teamRoutes = require('./routes/teamRoutes');
 const aiRoutes = require('./routes/aiRoutes');
 const workspaceRoutes = require('./routes/workspaceRoutes');
+const { webhookRouter } = require('./routes/webhookRoutes');
+const { requestLogger } = require('./middlewares/requestLogger');
 const { proxyLiveDeployment } = require('./controllers/liveController');
 const { notFound, errorHandler } = require('./middlewares/errorMiddleware');
 const { analyzeLogsWithAI } = require('./services/logAnalysisService');
@@ -35,6 +37,10 @@ if (isProduction) {
 
 app.use(helmet());
 app.use(compression());
+app.use(requestLogger);
+
+// Mount signed GitHub webhook route before express.json() so HMAC verifies raw bytes
+app.use('/api/webhooks', webhookRouter);
 
 const corsOptions = {
   origin: (origin, callback) => {
@@ -102,6 +108,32 @@ app.use('/api/workspace', workspaceRoutes);
 
 app.all('/live/:id', proxyLiveDeployment);
 app.all('/live/:id/*splat', proxyLiveDeployment);
+
+const mongoose = require('mongoose');
+const { getRedisHealth } = require('./queues/deploymentQueue');
+
+app.get('/healthz', (req, res) => {
+  res.status(200).json({
+    status: 'ok',
+    uptime: process.uptime(),
+    timestamp: new Date().toISOString(),
+  });
+});
+
+app.get('/readyz', async (req, res) => {
+  const mongoOk = mongoose.connection.readyState === 1;
+  const redis = await getRedisHealth();
+  const ready = mongoOk && redis.ok;
+
+  res.status(ready ? 200 : 503).json({
+    status: ready ? 'ready' : 'not_ready',
+    checks: {
+      mongodb: mongoOk ? 'connected' : 'disconnected',
+      redis: redis.configured ? (redis.ok ? 'connected' : 'error') : 'not_configured',
+    },
+    timestamp: new Date().toISOString(),
+  });
+});
 
 app.get('/api/health', (req, res) => {
   res.send('DeployPilot API is running perfectly!');

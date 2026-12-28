@@ -1,6 +1,6 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import logoClose from "../../assets/logo-close.png";
+import etheraLogo from "../../assets/ethera-logo.png";
 
 export default function BrandLogo({
   to = "/dashboard",
@@ -11,16 +11,13 @@ export default function BrandLogo({
   imgClassName = "",
 }) {
   return (
-    <Link to={to} className={`inline-flex items-center gap-3 ${className}`}>
-      <div className={`w-8 h-8 rounded-lg overflow-hidden flex items-center justify-center ${iconClassName}`}>
-        <img src={logoClose} alt="Ethera Logo" className={`w-full h-full object-cover ${imgClassName}`} />
+    <Link to={to} className={`inline-flex items-center gap-2.5 font-studio ${className}`}>
+      <div className={`w-7 h-7 flex items-center justify-center shrink-0 ${iconClassName}`}>
+        <img src={etheraLogo} alt="Ethera Logo" className={`w-full h-full object-contain ${imgClassName}`} />
       </div>
       {!compact && (
-        <span
-          className={`text-white font-bold tracking-widest uppercase ${textClassName}`}
-          style={{ fontFamily: "'Press Start 2P', monospace", fontSize: "14px" }}
-        >
-          Ethera
+        <span className={`text-white font-semibold tracking-tight ${textClassName}`}>
+          ethera
         </span>
       )}
     </Link>

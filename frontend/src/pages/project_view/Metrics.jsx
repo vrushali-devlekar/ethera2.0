@@ -5,6 +5,7 @@ import Dock from "../../components/layout/Dock";
 import PageWrapper from "../../components/layout/PageWrapper";
 import TopNav from "../../components/layout/TopNav";
 import GlassButton from "../../components/ui/GlassButton";
+import ErrorBoundary from "../../components/ui/ErrorBoundary";
 import { PageShell, PageHeader, Card, CardHeader, CardBody, TableHead, AlertBanner, EmptyState } from "../../components/layout/PageLayout";
 import { RefreshCw, Rocket, ShieldCheck, Clock, AlertCircle, ArrowUpRight, ArrowDownRight, Cpu, BarChart3, Download } from "lucide-react";
 import { motion } from "framer-motion";
@@ -152,12 +153,13 @@ export default function Metrics() {
   };
 
   return (
-    <div className="flex h-screen bg-[#050505] text-white font-sans overflow-hidden">
+    <div className="flex h-screen bg-[#111113] text-white font-studio overflow-hidden">
       <Sidebar isCollapsed={isCollapsed} toggleSidebar={toggleSidebar} navMode={navMode} toggleNavMode={toggleNavMode} />
       <Dock navMode={navMode} toggleNavMode={toggleNavMode} />
       <PageWrapper navMode={navMode} isCollapsed={isCollapsed}>
         <TopNav />
         <PageShell>
+          <ErrorBoundary fallbackTitle="Metrics panel failed to render">
           <PageHeader title="Metrics" subtitle="Real workspace metrics from deployments and projects">
             <GlassButton
               variant="secondary"
@@ -306,6 +308,7 @@ export default function Metrics() {
               </Card>
             </div>
           )}
+          </ErrorBoundary>
         </PageShell>
       </PageWrapper>
     </div>

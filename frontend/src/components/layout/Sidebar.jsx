@@ -1,32 +1,58 @@
 import React, { useRef, useLayoutEffect } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import {
-  LayoutDashboard, Grid3X3, Zap, Layers, BarChart2,
-  Settings, Users,
-  PanelLeft, Plug, Monitor
+  LayoutDashboard,
+  Grid3X3,
+  Zap,
+  Layers,
+  BarChart2,
+  Settings,
+  Users,
+  PanelLeft,
+  Plug,
+  Monitor,
+  ArrowUpRight,
 } from "lucide-react";
 import { motion } from "framer-motion";
+import etheraLogo from "../../assets/ethera-logo.png";
 
 const MenuItem = ({ icon: Icon, label, to, isCollapsed }) => {
   return (
     <NavLink
       to={to}
       className={({ isActive }) => `
-        group relative flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all duration-300 font-studio
-        ${isActive
-          ? "bg-[#CFA5F5] text-[#121214] font-semibold shadow-lg"
-          : "text-[#A1A1AA] hover:text-white hover:bg-white/[0.04]"
+        group relative flex items-center justify-between px-4 py-3  transition-all duration-200 font-studio
+        ${
+          isActive
+            ? "bg-[#CFA5F5] text-[#121214] font-semibold"
+            : "text-[#A1A1AA] hover:text-white hover:bg-white/[0.03]"
         }
-        ${isCollapsed ? "justify-center px-0 w-[44px] h-[44px] mx-auto" : ""}
+        ${isCollapsed ? "justify-center px-0" : ""}
       `}
     >
       {({ isActive }) => (
         <>
-          <Icon size={18} strokeWidth={isActive ? 2.2 : 1.5} />
-          {!isCollapsed && <span className="text-[13.5px] tracking-tight">{label}</span>}
+          <div className={`flex items-center gap-3 ${isCollapsed ? "justify-center" : ""}`}>
+            <Icon size={16} strokeWidth={isActive ? 2.2 : 1.6} />
+            {!isCollapsed && (
+              <span className="text-[12px] uppercase tracking-[0.08em]">{label}</span>
+            )}
+          </div>
+
+          {!isCollapsed && (
+            <span
+              className={`w-5 h-5 rounded-full flex items-center justify-center transition-colors ${
+                isActive
+                  ? "bg-[#111113] text-white"
+                  : "border border-white/15 text-[#71717A] group-hover:border-white/40 group-hover:text-white"
+              }`}
+            >
+              <ArrowUpRight size={10} />
+            </span>
+          )}
 
           {isCollapsed && (
-            <div className="absolute left-full ml-4 px-2 py-1 bg-white text-black text-[10px] font-bold rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-50 shadow-xl">
+            <div className="absolute left-full ml-3 px-2.5 py-1 bg-[#F4F4F6] text-[#111113] text-[10px] font-semibold uppercase tracking-wider opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-50 border border-black/10">
               {label}
             </div>
           )}
@@ -68,35 +94,63 @@ const Sidebar = ({ isCollapsed, toggleSidebar, navMode, toggleNavMode }) => {
   return (
     <motion.aside
       initial={false}
-      animate={{ width: isCollapsed ? 92 : 260 }}
+      animate={{ width: isCollapsed ? 80 : 256 }}
       transition={{ type: "spring", stiffness: 300, damping: 30 }}
-      className="fixed left-0 top-0 h-screen z-50 bg-[#0E0E10] border-r border-white/[0.06] hidden md:flex flex-col font-studio"
+      className="fixed left-0 top-0 h-screen z-50 bg-[#111113] border-l border-r border-white/[0.08] hidden md:flex flex-col font-studio"
     >
-      {/* Brand */}
-      <div className={`h-20 flex items-center px-6 ${isCollapsed ? "justify-center" : ""}`}>
-        <NavLink to="/dashboard" className="text-[20px] font-semibold tracking-tight text-white hover:text-[#CFA5F5] transition-colors">
-          {isCollapsed ? "e" : "ethera"}
+      {/* Top Brand Cell */}
+      <div
+        className={`h-16 flex items-center  px-5 ${
+          isCollapsed ? "justify-center" : "justify-between"
+        }`}
+      >
+        <NavLink
+          to="/dashboard"
+          className="inline-flex items-center gap-2.5 text-[18px] font-bold tracking-[0.06em] uppercase text-white hover:text-[#CFA5F5] transition-colors"
+        >
+          <img src={etheraLogo} alt="Ethera" className="w-6 h-6 object-contain shrink-0" />
+          {!isCollapsed && <span>ETHERA</span>}
         </NavLink>
+        {!isCollapsed && (
+          <span className="text-[9px] font-studio font-semibold uppercase tracking-[0.18em] text-[#CFA5F5]">
+            /LIVE
+          </span>
+        )}
       </div>
 
-      {/* Nav */}
+      {/* Nav Scroll Area */}
       <div
         ref={navScrollRef}
-        onScroll={(e) => sessionStorage.setItem("ethera_sidebar_scroll", String(e.currentTarget.scrollTop))}
-        className="flex-1 overflow-y-auto px-4 py-2 space-y-8"
+        onScroll={(e) =>
+          sessionStorage.setItem("ethera_sidebar_scroll", String(e.currentTarget.scrollTop))
+        }
+        className="flex-1 overflow-y-auto"
       >
         <div>
-          {!isCollapsed && <h3 className="px-4 text-[10px] text-[#3f3f46] uppercase mb-4">Workspace</h3>}
-          <div className="space-y-1">
+          {!isCollapsed && (
+            <div className="px-4 py-2.5  flex items-center justify-between">
+              <span className="text-[10px] font-studio font-semibold text-[#71717A] uppercase tracking-[0.18em]">
+                /WORKSPACE
+              </span>
+              <span className="w-1.5 h-1.5 rounded-full bg-[#CFA5F5]" />
+            </div>
+          )}
+          <div>
             {topItems.map((item) => (
               <MenuItem key={item.to} {...item} isCollapsed={isCollapsed} />
             ))}
           </div>
         </div>
 
-        <div>
-          {!isCollapsed && <h3 className="px-4 text-[10px] text-[#3f3f46] uppercase mb-4">Account</h3>}
-          <div className="space-y-1">
+        <div className="mt-4">
+          {!isCollapsed && (
+            <div className="px-4 py-2.5 ">
+              <span className="text-[10px] font-mono text-[#71717A] uppercase tracking-[0.18em]">
+                /ACCOUNT
+              </span>
+            </div>
+          )}
+          <div>
             {bottomItems.map((item) => (
               <MenuItem key={item.to} {...item} isCollapsed={isCollapsed} />
             ))}
@@ -104,29 +158,31 @@ const Sidebar = ({ isCollapsed, toggleSidebar, navMode, toggleNavMode }) => {
         </div>
       </div>
 
-      {/* Footer */}
-      <div className="p-4 space-y-2 border-t border-white/[0.05]">
-
+      {/* Bottom Controls */}
+      <div className="">
         <button
           onClick={toggleNavMode}
-          className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-[#71717a] hover:text-white hover:bg-white/[0.03]
-            ${isCollapsed ? "justify-center w-[48px] h-[48px] mx-auto" : ""}
-          `}
+          className={`w-full flex items-center gap-3 px-4 py-3.5  text-[#A1A1AA] hover:text-white hover:bg-white/[0.03] transition-colors ${
+            isCollapsed ? "justify-center" : ""
+          }`}
         >
-          <Monitor size={18} />
-          {!isCollapsed && <span>Switch to Dock</span>}
+          <Monitor size={15} />
+          {!isCollapsed && (
+            <span className="text-[11px] uppercase tracking-[0.12em]">Switch to Dock</span>
+          )}
         </button>
 
         <button
           onClick={toggleSidebar}
-          className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-[#71717a] hover:text-white hover:bg-white/[0.03]
-            ${isCollapsed ? "justify-center w-[48px] h-[48px] mx-auto" : ""}
-          `}
+          className={`w-full flex items-center gap-3 px-4 py-3.5 text-[#A1A1AA] hover:text-white hover:bg-white/[0.03] transition-colors ${
+            isCollapsed ? "justify-center" : ""
+          }`}
         >
-          <PanelLeft size={18} className={`${isCollapsed ? "rotate-180" : ""}`} />
-          {!isCollapsed && <span>Collapse Sidebar</span>}
+          <PanelLeft size={15} className={isCollapsed ? "rotate-180" : ""} />
+          {!isCollapsed && (
+            <span className="text-[11px] uppercase tracking-[0.12em]">Collapse Rail</span>
+          )}
         </button>
-
       </div>
     </motion.aside>
   );

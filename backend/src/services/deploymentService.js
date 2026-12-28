@@ -8,43 +8,53 @@ const Integration = require('../models/Integration');
 const { cloneRepo } = require('./fsManager');
 const { getAvailablePort, releasePort } = require('../utils/portManager');
 const { detectFramework } = require('../utils/frameworkDetector');
-const { streamLogs } = require('../utils/logStreamer');
+const { streamLogs, appendChunkLog, completeLogs } = require('../utils/logStreamer');
 const { decrypt } = require('../utils/crypto');
 const { notifyIntegrations } = require('./notificationService');
 
 const activeProcesses = new Map();
+const DEFAULT_BUILD_TIMEOUT_MS = Number(process.env.BUILD_TIMEOUT_MS || 10 * 60 * 1000);
 
-const appendLog = async (deploymentId, level, message, io, logType = 'build') => {
-  const entry = `[${new Date().toISOString()}] [${level.toUpperCase()}] ${message}`;
-  const targetField = logType === 'runtime' ? 'runtimeLogs' : 'buildLogs';
-
-  await Deployment.updateOne(
-    { _id: deploymentId },
-    {
-      $push: {
-        logs: { $each: [entry], $slice: -5000 },
-        [targetField]: { $each: [entry], $slice: -5000 }
-      }
-    }
-  );
-
-  if (io) {
-    io.to(`dep:${deploymentId}`).emit('log:line', {
-      timestamp: new Date(),
-      level,
-      message,
-      logType
-    });
-  }
+const emitDeploymentStatus = (io, deploymentId, payload) => {
+  if (!io) return;
+  const data = { deploymentId: String(deploymentId), ...payload };
+  io.to(`dep:${deploymentId}`).emit('deployment-status', data);
+  io.to(`dep:${deploymentId}`).emit('deployment:status', data);
 };
 
-const runShellCommand = (command, cwd, deploymentId, io, logType = 'build') =>
+const collectProjectSecrets = (project, githubToken = null) => {
+  const secrets = [];
+  if (githubToken) secrets.push(githubToken);
+  if (Array.isArray(project?.envVars)) {
+    for (const env of project.envVars) {
+      const decrypted = decrypt(env.encryptedValue, env.iv);
+      if (decrypted) secrets.push(decrypted);
+    }
+  }
+  return secrets;
+};
+
+const appendLog = async (deploymentId, level, message, io, logType = 'build', secrets = []) => {
+  await appendChunkLog(deploymentId, level, message, io, logType, secrets);
+};
+
+const runShellCommand = (command, cwd, deploymentId, io, logType = 'build', secrets = []) =>
   new Promise((resolve, reject) => {
     const child = spawn(command, { cwd, shell: true, env: process.env });
     activeProcesses.set(String(deploymentId), child);
-    streamLogs(String(deploymentId), child, io, logType);
+    streamLogs(String(deploymentId), child, io, logType, secrets);
+
+    const timer = setTimeout(() => {
+      if (process.platform === 'win32' && child.pid) {
+        spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true });
+      } else {
+        child.kill('SIGTERM');
+      }
+      reject(new Error(`Command timed out after ${Math.round(DEFAULT_BUILD_TIMEOUT_MS / 1000)}s: ${command}`));
+    }, DEFAULT_BUILD_TIMEOUT_MS);
 
     child.on('close', (code) => {
+      clearTimeout(timer);
       activeProcesses.delete(String(deploymentId));
       if (code === 0) {
         resolve();
@@ -54,6 +64,7 @@ const runShellCommand = (command, cwd, deploymentId, io, logType = 'build') =>
     });
 
     child.on('error', (err) => {
+      clearTimeout(timer);
       activeProcesses.delete(String(deploymentId));
       reject(err);
     });
@@ -120,64 +131,103 @@ const executeDeployment = async (deploymentId, io) => {
     const project = await Project.findById(deployment.projectId);
     if (!project) throw new Error('Project not found');
 
+    const user = await User.findById(deployment.userId).select('+githubAccessToken');
+    const githubToken = user?.getDecryptedGithubToken() || null;
+    const secrets = collectProjectSecrets(project, githubToken);
+
     deployment.status = 'building';
     deployment.startedAt = deployment.startedAt || new Date();
     await deployment.save();
-    io?.to(`dep:${deploymentId}`).emit('deployment:status', { status: 'building' });
-    await appendLog(deploymentId, 'info', 'Deployment started', io);
+    emitDeploymentStatus(io, deploymentId, {
+      status: 'building',
+      startedAt: deployment.startedAt.toISOString(),
+    });
+    await appendLog(deploymentId, 'info', 'Deployment started', io, 'build', secrets);
 
     let targetPath;
     if (project.deploymentSource === 'upload') {
       targetPath = path.join(__dirname, '../../deployments_temp', String(deployment._id));
-      await appendLog(deploymentId, 'info', 'Using uploaded source files', io);
+      await appendLog(deploymentId, 'info', 'Using uploaded source files', io, 'build', secrets);
     } else {
-      const user = await User.findById(deployment.userId).select('+githubAccessToken');
       targetPath = await cloneRepo(
         project.repoUrl,
         String(deployment._id),
         project.branch || 'main',
-        user?.githubAccessToken || null
+        githubToken
       );
-      await appendLog(deploymentId, 'info', `Repository cloned to ${targetPath}`, io);
+      await appendLog(deploymentId, 'info', `Repository cloned to ${targetPath}`, io, 'build', secrets);
     }
 
     const envWritten = await writeDeploymentEnv(project, targetPath);
-    await appendLog(deploymentId, 'info', envWritten ? 'Environment variables injected' : 'No environment variables found', io);
+    await appendLog(deploymentId, 'info', envWritten ? 'Environment variables injected' : 'No environment variables found', io, 'build', secrets);
 
-    await appendLog(deploymentId, 'info', 'Analyzing repository structure', io);
+    await appendLog(deploymentId, 'info', 'Analyzing repository structure', io, 'build', secrets);
     const frameworkInfo = await detectFramework(targetPath);
     if (frameworkInfo.error) throw new Error(frameworkInfo.error);
 
     const appPath = frameworkInfo.projectPath || targetPath;
-    await appendLog(deploymentId, 'info', `Detected framework: ${frameworkInfo.type}`, io);
+    await appendLog(deploymentId, 'info', `Detected framework: ${frameworkInfo.type}`, io, 'build', secrets);
 
     if (frameworkInfo.installCmd) {
-      await appendLog(deploymentId, 'info', `Running install command: ${frameworkInfo.installCmd}`, io);
-      await runShellCommand(frameworkInfo.installCmd, appPath, deploymentId, io, 'build');
-      await appendLog(deploymentId, 'info', 'Install completed', io);
+      await appendLog(deploymentId, 'info', `Running install command: ${frameworkInfo.installCmd}`, io, 'build', secrets);
+      await runShellCommand(frameworkInfo.installCmd, appPath, deploymentId, io, 'build', secrets);
+      await appendLog(deploymentId, 'info', 'Install completed', io, 'build', secrets);
     } else {
-      await appendLog(deploymentId, 'info', 'Install step skipped', io);
+      await appendLog(deploymentId, 'info', 'Install step skipped', io, 'build', secrets);
     }
 
     if (frameworkInfo.buildCmd) {
-      await appendLog(deploymentId, 'info', `Running build command: ${frameworkInfo.buildCmd}`, io);
-      await runShellCommand(frameworkInfo.buildCmd, appPath, deploymentId, io, 'build');
-      await appendLog(deploymentId, 'info', 'Build completed', io);
+      await appendLog(deploymentId, 'info', `Running build command: ${frameworkInfo.buildCmd}`, io, 'build', secrets);
+      await runShellCommand(frameworkInfo.buildCmd, appPath, deploymentId, io, 'build', secrets);
+      await appendLog(deploymentId, 'info', 'Build completed', io, 'build', secrets);
     }
 
     assignedPort = getAvailablePort();
+    const imageTag = `ethera/${project._id}:${deployment._id}`;
     const startCmd = frameworkInfo.startCmd.replace('$PORT', String(assignedPort));
-    await appendLog(deploymentId, 'info', `Starting application on port ${assignedPort}`, io);
-    await appendLog(deploymentId, 'info', `Start command launched: ${startCmd}`, io, 'runtime');
+    const useContainerIsolation = process.env.CONTAINER_ISOLATION === 'true';
 
-    const appProcess = spawn(startCmd, {
-      cwd: appPath,
-      shell: true,
-      env: { ...process.env, PORT: String(assignedPort) }
-    });
+    await appendLog(deploymentId, 'info', `Starting application on port ${assignedPort} (tag=${imageTag})`, io, 'build', secrets);
+    await appendLog(deploymentId, 'info', `Start command launched: ${startCmd}`, io, 'runtime', secrets);
+
+    let appProcess;
+    if (useContainerIsolation) {
+      const containerName = `ethera-${deployment._id}`;
+      // Resource-capped ephemeral container without mounting Docker socket
+      appProcess = spawn(
+        'docker',
+        [
+          'run',
+          '--name', containerName,
+          '--memory=512m',
+          '--cpus=1',
+          '--pids-limit=128',
+          '--read-only',
+          '--tmpfs', '/tmp:rw,noexec,nosuid',
+          '--security-opt=no-new-privileges',
+          '-p', `${assignedPort}:${assignedPort}`,
+          '-e', `PORT=${assignedPort}`,
+          '-v', `${appPath}:/app:ro`,
+          '-w', '/app',
+          'node:20-alpine',
+          'sh', '-c', startCmd,
+        ],
+        { cwd: appPath, env: process.env }
+      );
+      deployment.containerId = containerName;
+    } else {
+      appProcess = spawn(startCmd, {
+        cwd: appPath,
+        shell: true,
+        env: { ...process.env, PORT: String(assignedPort) }
+      });
+    }
+
+    deployment.imageTag = imageTag;
+    await deployment.save();
 
     activeProcesses.set(String(deploymentId), appProcess);
-    streamLogs(String(deploymentId), appProcess, io, 'runtime');
+    streamLogs(String(deploymentId), appProcess, io, 'runtime', secrets);
 
     appProcess.on('close', async (code, signal) => {
       const latest = await Deployment.findById(deploymentId);
@@ -198,17 +248,35 @@ const executeDeployment = async (deploymentId, io) => {
         await appendLog(deploymentId, 'error', latest.errorMessage, io, 'runtime');
       }
       await latest.save();
-      io?.to(`dep:${deploymentId}`).emit('deployment:status', { status: latest.status });
+      emitDeploymentStatus(io, deploymentId, {
+        status: latest.status,
+        error: latest.errorMessage || null,
+        exitCode: typeof code === 'number' ? code : 1,
+        finishedAt: latest.completedAt.toISOString(),
+      });
+      completeLogs(String(deploymentId), io, typeof code === 'number' ? code : 1);
     });
 
     await waitForHttpReady(assignedPort);
 
     deployment = await Deployment.findById(deploymentId);
-    deployment.status = 'running';
+    const finishedAt = new Date();
+    const liveUrl = `http://localhost:${assignedPort}`;
+    deployment.status = 'deployed';
     deployment.port = assignedPort;
+    deployment.completedAt = finishedAt;
+    if (deployment.startedAt) {
+      deployment.buildDuration = Math.max(0, finishedAt.getTime() - new Date(deployment.startedAt).getTime());
+    }
     await deployment.save();
-    io?.to(`dep:${deploymentId}`).emit('deployment:status', { status: 'running', url: deployment.url });
-    await appendLog(deploymentId, 'info', `Deployment live at ${deployment.url || `http://localhost:${assignedPort}`}`, io, 'runtime');
+    await appendLog(deploymentId, 'info', `Deployment live at ${liveUrl}`, io, 'runtime');
+    emitDeploymentStatus(io, deploymentId, {
+      status: 'deployed',
+      url: liveUrl,
+      finishedAt: finishedAt.toISOString(),
+      durationMs: deployment.buildDuration || null,
+    });
+    completeLogs(String(deploymentId), io, 0);
 
     project.activeDeploymentId = deployment._id;
     await project.save();
@@ -220,12 +288,22 @@ const executeDeployment = async (deploymentId, io) => {
     activeProcesses.delete(String(deploymentId));
 
     if (deployment) {
+      const finishedAt = new Date();
       deployment.status = 'failed';
       deployment.errorMessage = error.message;
-      deployment.completedAt = new Date();
+      deployment.completedAt = finishedAt;
+      if (deployment.startedAt) {
+        deployment.buildDuration = Math.max(0, finishedAt.getTime() - new Date(deployment.startedAt).getTime());
+      }
       await deployment.save();
       await appendLog(deploymentId, 'error', `Deployment failed: ${error.message}`, io);
-      io?.to(`dep:${deploymentId}`).emit('deployment:status', { status: 'failed' });
+      emitDeploymentStatus(io, deploymentId, {
+        status: 'failed',
+        error: error.message,
+        exitCode: typeof error.exitCode === 'number' ? error.exitCode : 1,
+        finishedAt: finishedAt.toISOString(),
+      });
+      completeLogs(String(deploymentId), io, typeof error.exitCode === 'number' ? error.exitCode : 1);
     }
   }
 };

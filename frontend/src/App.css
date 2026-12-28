@@ -2,11 +2,9 @@
 
 @layer base {
   body {
-    background-color: #050505;
-    background-image: radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.05) 1px, transparent 0);
-    background-size: 24px 24px;
+    background-color: #121214;
     color: #fafafa;
-    font-family: "Geist", "Inter", -apple-system, sans-serif;
+    font-family: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
 }

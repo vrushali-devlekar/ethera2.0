@@ -8,7 +8,7 @@ const fetchUserRepos = async (accessToken) => {
     // Using a hash of the token would be better, but for now this works
     const cacheKey = `repos_${accessToken.slice(-10)}`;
     
-    const cachedRepos = cache.get(cacheKey);
+    const cachedRepos = await cache.get(cacheKey);
     if (cachedRepos) {
         console.log('⚡ Serving repos from cache');
         return cachedRepos;
@@ -47,7 +47,7 @@ const fetchUserRepos = async (accessToken) => {
             lastUpdated: repo.updated_at
         }));
 
-        cache.set(cacheKey, repos);
+        await cache.set(cacheKey, repos);
         return repos;
 
     } catch (error) {

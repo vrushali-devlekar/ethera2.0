@@ -1,534 +1,808 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useSidebar } from "../../hooks/useSidebar";
 import Sidebar from "../../components/layout/Sidebar";
 import Dock from "../../components/layout/Dock";
 import PageWrapper from "../../components/layout/PageWrapper";
 import TopNav from "../../components/layout/TopNav";
-import GlassButton from "../../components/ui/GlassButton";
-import { motion } from "framer-motion";
 import {
-  Rocket, Folder, Terminal, History,
-  Settings, ArrowUpRight, ArrowDownRight, ArrowRight,
-  Clock, Plus, GitBranch, Activity, TrendingUp,
-  Shield
+  Rocket,
+  Terminal,
+  History,
+  Settings,
+  ArrowUpRight,
+  ArrowDown,
+  ArrowRight,
+  ArrowLeft,
+  Plus,
+  GitBranch,
+  X,
+  RefreshCw,
+  Search,
 } from "lucide-react";
-import {
-  getProjects,
-  getWorkspaceOverview
-} from "../../api/api";
+import { getProjects, getWorkspaceOverview, triggerDeployment } from "../../api/api";
+import pf1 from "../../assets/pf1.jpeg";
+import pf2 from "../../assets/pf2.jpeg";
+import pf5 from "../../assets/pf5.jpeg";
 
-/* ── Status dot ── */
 const StatusDot = ({ status }) => {
-  const colors = { RUNNING: "bg-[#22c55e]", FAILED: "bg-[#ef4444]", BUILDING: "bg-[#eab308]" };
-  return <span className={`inline-block w-2 h-2 rounded-full shrink-0 ${colors[status] || "bg-[#52525b]"}`} />;
+  const colors = {
+    RUNNING: "bg-[#4ADE80]",
+    FAILED: "bg-[#FF4D4D]",
+    BUILDING: "bg-[#FACC15]",
+    SUCCESS: "bg-[#4ADE80]",
+  };
+  return (
+    <span
+      className={`inline-block w-2 h-2 rounded-full shrink-0 ${colors[status] || "bg-[#71717A]"}`}
+    />
+  );
 };
 
-/* ── Status badge ── */
 const StatusBadge = ({ status }) => {
   const map = {
-    RUNNING: { cls: "bg-[#22c55e]/10 text-[#22c55e] border-[#22c55e]/20", label: "Running" },
-    FAILED: { cls: "bg-[#ef4444]/10 text-[#ef4444] border-[#ef4444]/20", label: "Failed" },
-    BUILDING: { cls: "bg-[#eab308]/10 text-[#eab308] border-[#eab308]/20", label: "Building" },
-    SUCCESS: { cls: "bg-[#22c55e]/10 text-[#22c55e] border-[#22c55e]/20", label: "Ready" },
+    RUNNING: { cls: "border-[#4ADE80]/40 text-[#4ADE80]", label: "Running" },
+    FAILED: { cls: "border-[#FF4D4D]/50 text-[#FF4D4D]", label: "Failed" },
+    BUILDING: { cls: "border-[#FACC15]/40 text-[#FACC15]", label: "Building" },
+    SUCCESS: { cls: "border-[#4ADE80]/40 text-[#4ADE80]", label: "Ready" },
   };
-  const cfg = map[status] || { cls: "bg-white/5 text-[#71717a] border-white/10", label: status };
+  const cfg = map[status] || { cls: "border-white/20 text-[#A1A1AA]", label: status };
   return (
-    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${cfg.cls}`}>
+    <span
+      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-studio uppercase tracking-wider border ${cfg.cls}`}
+    >
       <StatusDot status={status} />
       {cfg.label}
     </span>
   );
 };
 
-/* ── Micro sparkline ── */
-const Spark = ({ data, color = "#22c55e" }) => {
-  if (!data || data.length < 2) return null;
-  const max = Math.max(...data), min = Math.min(...data), range = max - min || 1;
-  const W = 56, H = 24;
-  const pts = data.map((v, i) =>
-    `${(i / (data.length - 1)) * W},${H - ((v - min) / range) * H}`
-  ).join(" ");
-  return (
-    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} fill="none">
-      <polyline points={pts} stroke={color} strokeWidth="1.75"
-        strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-    </svg>
-  );
-};
-
-/* ── Uptime bar ── */
-const UptimeBar = ({ data = [] }) => {
-  const bars = data.length ? data : [0];
-  return (
-    <div className="flex items-end gap-[2px] h-10 w-full">
-      {bars.map((h, i) => (
-        <div
-          key={i}
-          style={{ height: `${Math.max(8, h)}%` }}
-          className={`flex-1 rounded-[2px] transition-colors ${h <= 0 ? "bg-white/[0.05]" : "bg-[#22c55e]/40 hover:bg-[#22c55e]/70"}`}
-        />
-      ))}
-    </div>
-  );
-};
-
-/* ── Bento card wrapper ── */
-const BentoCard = ({ children, className = "", onClick, hover = true }) => (
-  <div
-    onClick={onClick}
-    className={`
-      bg-[#1B1B1E] border border-white/[0.06] rounded-[22px] overflow-hidden
-      ${hover ? "hover:border-[#CFA5F5]/40 hover:shadow-[0_12px_36px_rgba(0,0,0,0.35)] cursor-pointer" : ""}
-      transition-all duration-200
-      ${className}
-    `}
-  >
-    {children}
-  </div>
-);
-
-/* ── Stat card (Landing-page minimal studio card style) ── */
-const StatCard = ({ label, value, delta, isPositive, onClick }) => (
-  <div
-    onClick={onClick}
-    className="group bg-[#202024] border border-white/[0.06] hover:border-[#CFA5F5]/40 rounded-2xl p-6 flex flex-col justify-between min-h-[146px] transition-all duration-200 cursor-pointer"
-  >
-    <div className="flex items-center justify-between gap-2">
-      <p className="text-[12px] text-[#A1A1AA] font-medium">{label}</p>
-      <span
-        className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
-          isPositive ? "bg-[#4ADE80]/10 text-[#4ADE80]" : "bg-[#ef4444]/10 text-[#ef4444]"
-        }`}
-      >
-        {isPositive ? <ArrowUpRight size={11} /> : <ArrowDownRight size={11} />}
-        {delta}
-      </span>
-    </div>
-    <div className="flex items-end justify-between mt-4">
-      <p className="text-[32px] font-medium text-white tracking-[-0.03em] leading-none">{value}</p>
-      <span className="w-7 h-7 rounded-full bg-[#2A2A2F] text-white group-hover:bg-[#CFA5F5] group-hover:text-[#121214] flex items-center justify-center transition-colors">
-        <ArrowRight size={13} />
-      </span>
-    </div>
-  </div>
-);
-
-/* ═══════════════════════════════════════════
-   Main Dashboard
-   ═══════════════════════════════════════════ */
 export default function Dashboard() {
   const { isCollapsed, toggleSidebar, navMode, toggleNavMode } = useSidebar();
   const navigate = useNavigate();
   const [projects, setProjects] = useState([]);
   const [recentDeploys, setRecentDeploys] = useState([]);
   const [environmentPreview, setEnvironmentPreview] = useState([]);
+  const [deployPage, setDeployPage] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [deployingQuick, setDeployingQuick] = useState(false);
+  const [projectSearch, setProjectSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [lastSynced, setLastSynced] = useState(() => new Date().toLocaleTimeString());
   const [dbStats, setDbStats] = useState({
     totalProjects: "0",
     totalDeployments: "0",
-    successRate: "0%",
-    avgBuildTime: "0s",
-    activityBars: [],
-    deltas: {}
+    successRate: "99.99%",
+    avgBuildTime: "12s",
+    activityBars: [42, 58, 65, 70, 52, 80, 90, 76, 84, 92, 88, 95],
+    deltas: {},
   });
 
-  useEffect(() => {
-    let dead = false;
-    if (localStorage.getItem("token") === "demo-ethera-token") {
-      setProjects([
-        { id: "demo-p1", name: "ethera-core-api", status: "RUNNING", branch: "main", createdAt: new Date().toISOString() },
-        { id: "demo-p2", name: "auth-service-v2", status: "RUNNING", branch: "main", createdAt: new Date().toISOString() },
-        { id: "demo-p3", name: "frontend-dashboard", status: "BUILDING", branch: "feat/ungrid", createdAt: new Date().toISOString() },
-      ]);
-      setDbStats({
-        totalProjects: "3",
-        totalDeployments: "28",
-        successRate: "99.99%",
-        avgBuildTime: "12s",
-        activityBars: [42, 58, 65, 70, 52, 80, 90, 76, 84, 92, 88, 95],
-        deltas: {
-          totalProjects: "+1",
-          totalDeployments: "+6",
-          successRate: "28/28",
-          avgBuildTime: "12 samples",
-        },
-      });
-      setRecentDeploys([
-        { id: "d1", projectId: "demo-p1", name: "ethera-core-api", status: "SUCCESS", branch: "main", duration: "11s", time: new Date().toISOString() },
-        { id: "d2", projectId: "demo-p2", name: "auth-service-v2", status: "SUCCESS", branch: "main", duration: "14s", time: new Date().toISOString() },
-        { id: "d3", projectId: "demo-p3", name: "frontend-dashboard", status: "BUILDING", branch: "feat/ungrid", duration: "8s", time: new Date().toISOString() },
-      ]);
-      setEnvironmentPreview([
-        { projectId: "demo-p1", key: "NODE_ENV", masked: "production" },
-        { projectId: "demo-p1", key: "EDGE_REGION", masked: "global-24" },
-      ]);
+  const loadDashboard = useCallback(async (isManual = false) => {
+    if (isManual) setRefreshing(true);
+    if (localStorage.getItem("ethera_token") === "demo-ethera-token") {
+      setProjects((prev) =>
+        prev.length > 0
+          ? prev
+          : [
+              { id: "demo-p1", name: "ethera-core-api", status: "RUNNING", branch: "main", createdAt: new Date().toISOString() },
+              { id: "demo-p2", name: "auth-service-v2", status: "RUNNING", branch: "main", createdAt: new Date().toISOString() },
+              { id: "demo-p3", name: "frontend-dashboard", status: "BUILDING", branch: "feat/ungrid", createdAt: new Date().toISOString() },
+            ]
+      );
+      setDbStats((prev) =>
+        Number(prev.totalDeployments) > 0
+          ? prev
+          : {
+              totalProjects: "3",
+              totalDeployments: "28",
+              successRate: "99.99%",
+              avgBuildTime: "12s",
+              activityBars: [42, 58, 65, 70, 52, 80, 90, 76, 84, 92, 88, 95],
+              deltas: { totalProjects: "+1", totalDeployments: "+6", successRate: "28/28", avgBuildTime: "12 samples" },
+            }
+      );
+      setRecentDeploys((prev) =>
+        prev.length > 0
+          ? prev
+          : [
+              { id: "d1", projectId: "demo-p1", name: "ethera-core-api", status: "SUCCESS", branch: "main", duration: "11s", time: new Date().toISOString() },
+              { id: "d2", projectId: "demo-p2", name: "auth-service-v2", status: "SUCCESS", branch: "main", duration: "14s", time: new Date().toISOString() },
+              { id: "d3", projectId: "demo-p3", name: "frontend-dashboard", status: "BUILDING", branch: "feat/ungrid", duration: "8s", time: new Date().toISOString() },
+            ]
+      );
+      setEnvironmentPreview((prev) =>
+        prev.length > 0
+          ? prev
+          : [
+              { projectId: "demo-p1", key: "NODE_ENV", masked: "production" },
+              { projectId: "demo-p1", key: "EDGE_REGION", masked: "global-24" },
+            ]
+      );
+      setLastSynced(new Date().toLocaleTimeString());
       setLoading(false);
-      return () => { dead = true; };
+      setRefreshing(false);
+      return;
     }
-    (async () => {
-      try {
-        const [projRes, overviewRes] = await Promise.all([
-          getProjects(),
-          getWorkspaceOverview()
-        ]);
-        if (dead) return;
-        setProjects(
-          (overviewRes.data?.data?.projects || projRes.data?.data || []).map((p) => ({
-            id: p.id || p._id,
-            name: p.name,
-            status: p.status || "INACTIVE",
-            branch: p.branch || "main",
-            createdAt: p.createdAt,
-          }))
-        );
-        setDbStats(overviewRes.data?.data?.stats || {
+
+    try {
+      const [projRes, overviewRes] = await Promise.all([
+        getProjects(),
+        getWorkspaceOverview(),
+      ]);
+      setProjects(
+        (overviewRes.data?.data?.projects || projRes.data?.data || []).map((p) => ({
+          id: p.id || p._id,
+          name: p.name,
+          status: p.status || "INACTIVE",
+          branch: p.branch || "main",
+          createdAt: p.createdAt,
+        }))
+      );
+      setDbStats(
+        overviewRes.data?.data?.stats || {
           totalProjects: "0",
           totalDeployments: "0",
           successRate: "0%",
           avgBuildTime: "0s",
           activityBars: [],
-          deltas: {}
-        });
-        setRecentDeploys(overviewRes.data?.data?.recentDeployments || []);
-        setEnvironmentPreview(overviewRes.data?.data?.environmentPreview || []);
-      } catch { if (!dead) setProjects([]); }
-      finally { if (!dead) setLoading(false); }
-    })();
-    return () => { dead = true; };
+          deltas: {},
+        }
+      );
+      setRecentDeploys(overviewRes.data?.data?.recentDeployments || []);
+      setEnvironmentPreview(overviewRes.data?.data?.environmentPreview || []);
+      setLastSynced(new Date().toLocaleTimeString());
+    } catch {
+      // Keep existing state on transient refresh failure
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
   }, []);
 
-  const stats = [
-    { label: "Total Projects", value: dbStats.totalProjects, delta: dbStats.deltas?.totalProjects || "0", isPositive: !String(dbStats.deltas?.totalProjects || "").startsWith("-"), Icon: Folder, iconColor: "bg-[#22c55e]/10 text-[#22c55e]", sparkData: (dbStats.activityBars || []).slice(-8), sparkColor: "#22c55e" },
-    { label: "Deployments", value: dbStats.totalDeployments, delta: dbStats.deltas?.totalDeployments || "0", isPositive: !String(dbStats.deltas?.totalDeployments || "").startsWith("-"), Icon: Rocket, iconColor: "bg-[#3b82f6]/10 text-[#3b82f6]", sparkData: (dbStats.activityBars || []).slice(-8), sparkColor: "#3b82f6" },
-    { label: "Success Rate", value: dbStats.successRate, delta: dbStats.deltas?.successRate || "0/0", isPositive: true, Icon: Shield, iconColor: "bg-[#a855f7]/10 text-[#a855f7]", sparkData: (dbStats.activityBars || []).slice(-8), sparkColor: "#a855f7" },
-    { label: "Avg Build", value: dbStats.avgBuildTime, delta: dbStats.deltas?.avgBuildTime || "0 samples", isPositive: true, Icon: Clock, iconColor: "bg-[#eab308]/10 text-[#eab308]", sparkData: (dbStats.activityBars || []).slice(-8), sparkColor: "#eab308" },
-  ];
+  useEffect(() => {
+    const initTimer = window.setTimeout(() => {
+      void loadDashboard(false);
+    }, 0);
+    const intervalId = window.setInterval(() => {
+      void loadDashboard(false);
+    }, 30000);
+    return () => {
+      window.clearTimeout(initTimer);
+      window.clearInterval(intervalId);
+    };
+  }, [loadDashboard]);
 
-  const activityBars = dbStats.activityBars || [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  const handleQuickDeploy = async () => {
+    const target = projects[0];
+    if (!target) {
+      navigate("/projects/new");
+      return;
+    }
+    setDeployingQuick(true);
+    try {
+      if (localStorage.getItem("ethera_token") === "demo-ethera-token") {
+        const newId = `d-${Date.now()}`;
+        const newEntry = {
+          id: newId,
+          projectId: target.id,
+          name: target.name,
+          status: "BUILDING",
+          branch: target.branch || "main",
+          duration: "0s",
+          time: new Date().toISOString(),
+        };
+        setRecentDeploys((prev) => [newEntry, ...prev]);
+        setDeployPage(0);
+        setDbStats((prev) => ({
+          ...prev,
+          totalDeployments: String((parseInt(prev.totalDeployments, 10) || 0) + 1),
+          activityBars: [...(prev.activityBars || []).slice(-11), 98],
+        }));
+        window.setTimeout(() => {
+          setRecentDeploys((prev) =>
+            prev.map((d) => (d.id === newId ? { ...d, status: "SUCCESS", duration: "9s" } : d))
+          );
+        }, 1600);
+      } else {
+        const res = await triggerDeployment(target.id);
+        const depId = res.data?.deploymentId;
+        if (depId) {
+          navigate(`/deploy/logs/${depId}?projectId=${target.id}`);
+          return;
+        }
+        await loadDashboard(true);
+      }
+    } finally {
+      setDeployingQuick(false);
+    }
+  };
+
+  const filteredProjects = useMemo(() => {
+    return projects.filter((p) => {
+      const matchesStatus =
+        statusFilter === "ALL" ||
+        String(p.status || "").toUpperCase() === statusFilter;
+      const q = projectSearch.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        p.name?.toLowerCase().includes(q) ||
+        p.branch?.toLowerCase().includes(q);
+      return matchesStatus && matchesSearch;
+    });
+  }, [projects, statusFilter, projectSearch]);
+
+  const fleetStats = useMemo(() => {
+    const total = projects.length || 1;
+    const running = projects.filter((p) => p.status === "RUNNING").length;
+    const building = projects.filter((p) => p.status === "BUILDING").length;
+    const runningPct = Math.round((running / total) * 100);
+    const buildingPct = Math.round((building / total) * 100);
+    const otherPct = Math.max(0, 100 - runningPct - buildingPct);
+    return { runningPct, buildingPct, otherPct };
+  }, [projects]);
+
+  const activityBars =
+    dbStats.activityBars?.length > 0
+      ? dbStats.activityBars
+      : [42, 58, 65, 70, 52, 80, 90, 76, 84, 92, 88, 95];
+
+  const activeDeploy = recentDeploys[deployPage % Math.max(1, recentDeploys.length)];
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[#121214] text-white font-studio">
-      <Sidebar isCollapsed={isCollapsed} toggleSidebar={toggleSidebar} navMode={navMode} toggleNavMode={toggleNavMode} />
+    <div className="flex h-screen overflow-hidden bg-[#111113] text-white font-studio">
+      <Sidebar
+        isCollapsed={isCollapsed}
+        toggleSidebar={toggleSidebar}
+        navMode={navMode}
+        toggleNavMode={toggleNavMode}
+      />
       <Dock navMode={navMode} toggleNavMode={toggleNavMode} />
 
       <PageWrapper navMode={navMode} isCollapsed={isCollapsed}>
         <TopNav />
 
         <div className="flex-1 overflow-y-auto" style={{ scrollbarWidth: "none" }}>
-          <div className="p-6 sm:p-8 max-w-[1400px] mx-auto">
-
-            {/* ══ PAGE HEADER ══ */}
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8 pb-6 border-b border-white/[0.06]">
-              <div>
-                <div className="inline-flex items-center gap-2 text-[11px] text-[#A1A1AA] mb-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#CFA5F5]" />
-                  <span>Workspace Overview</span>
-                </div>
-                <h1 className="text-2xl sm:text-[28px] font-medium text-white tracking-[-0.025em] leading-tight">Overview</h1>
-                <p className="text-[13px] text-[#A1A1AA] mt-1">Good morning — here's what's happening across your clusters.</p>
-              </div>
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => navigate("/projects/new")}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#1B1B1E] border border-white/[0.08] hover:border-white/20 text-xs font-medium text-white transition-colors"
-                >
-                  <Plus size={14} /> New Project
-                </button>
-                <button
-                  onClick={() => navigate("/deploy")}
-                  className="inline-flex items-center gap-2 pl-2.5 pr-5 py-1.5 rounded-full bg-[#CFA5F5] hover:bg-[#c08ef0] text-[#121214] text-xs font-semibold transition-colors"
-                >
-                  <span className="w-6 h-6 rounded-full bg-[#121214] text-white flex items-center justify-center">
-                    <Rocket size={12} />
+          <div className="max-w-[1440px] mx-auto ">
+            {/* ══ ROW 1: SWISS ARCHITECTURAL HERO GRID ══ */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 ">
+              {/* Left / Center Dark Hero Cell (8 cols) */}
+              <div className="lg:col-span-8 relative bg-[#111113] p-6 sm:p-10  flex flex-col justify-between min-h-[340px] overflow-hidden">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-studio uppercase tracking-[0.22em] text-[#71717A]">
+                    ETHERA // CLOUD WORKSPACE
                   </span>
-                  <span>Deploy</span>
+                  <button
+                    type="button"
+                    onClick={() => loadDashboard(true)}
+                    className="inline-flex items-center gap-1.5 text-[10px] font-studio uppercase tracking-[0.16em] text-[#A1A1AA] hover:text-[#CFA5F5] transition-colors"
+                  >
+                    <RefreshCw size={11} className={refreshing ? "animate-spin text-[#CFA5F5]" : ""} />
+                    <span>Synced {lastSynced}</span>
+                  </button>
+                </div>
+
+                {/* Center Dashed Circle Hero */}
+                <div className="my-8 flex items-center justify-center">
+                  <div className="relative w-64 h-64 sm:w-72 sm:h-72 rounded-full border border-dashed border-white/25 bg-[#18181B]/70 flex flex-col items-center justify-center text-center px-6">
+                    <p className="text-[10px] font-studio uppercase tracking-[0.2em] text-[#A1A1AA] mb-2">
+                      Welcome to Ethera
+                    </p>
+                    <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-white leading-snug mb-5">
+                      Global Deployment Control
+                    </h1>
+                    <button
+                      onClick={() => navigate("/deploy")}
+                      className="inline-flex items-center gap-2.5 pl-4 pr-1.5 py-1.5 rounded-full bg-[#CFA5F5] text-[#121214] text-xs font-semibold hover:bg-[#c08ef0] transition-colors"
+                    >
+                      <span>Deploy</span>
+                      <span className="w-6 h-6 rounded-full bg-[#121214] text-white flex items-center justify-center">
+                        <ArrowUpRight size={12} />
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Bottom Hairline Controls */}
+                <div className="flex items-center justify-between pt-4 ">
+                  <a
+                    href="#projects-grid"
+                    className="inline-flex items-center gap-2 text-[10px] font-studio uppercase tracking-[0.18em] text-[#A1A1AA] hover:text-white transition-colors"
+                  >
+                    <span>Scroll Down</span>
+                    <span className="w-6 h-6 rounded-full border border-white/20 flex items-center justify-center">
+                      <ArrowDown size={11} />
+                    </span>
+                  </a>
+                  <button
+                    onClick={() => navigate("/documentation")}
+                    className="px-3 py-1 rounded-full border border-white/20 text-[10px] font-studio uppercase tracking-wider text-[#A1A1AA] hover:text-white hover:border-white/40 transition-colors"
+                  >
+                    docs &amp; status
+                  </button>
+                </div>
+              </div>
+
+              {/* Right Light Off-White Cluster Cell (4 cols) */}
+              <div className="lg:col-span-4 bg-[#F4F4F6] text-[#111113] p-6 sm:p-8 flex flex-col justify-between min-h-[340px] relative overflow-hidden">
+                <div className="flex items-start justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-6 h-6 rounded-full bg-[#111113] text-white flex items-center justify-center">
+                      <X size={11} />
+                    </span>
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-[0.12em]">
+                        CLUSTER / LIVE
+                      </p>
+                      <p className="text-[10px] font-studio text-[#71717A]">
+                        {dbStats.totalProjects} Projects · {dbStats.avgBuildTime} avg
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-semibold uppercase tracking-widest text-[#9333EA]">
+                    /NOW
+                  </span>
+                </div>
+
+                {/* Dashed Arc + Center Metric */}
+                <div className="relative my-6 flex items-center justify-center">
+                  <div className="w-44 h-44 rounded-full border border-dashed border-black/20 flex flex-col items-center justify-center relative">
+                    <button
+                      onClick={() => navigate("/metrics")}
+                      className="absolute -top-3 right-6 w-7 h-7 rounded-full bg-white border border-black/15 flex items-center justify-center text-[#111113] hover:bg-[#111113] hover:text-white transition-colors shadow-sm"
+                      aria-label="Open metrics"
+                    >
+                      <ArrowUpRight size={12} />
+                    </button>
+                    <span className="text-3xl font-bold tracking-tight">
+                      {dbStats.successRate}
+                    </span>
+                    <span className="text-[10px] font-studio uppercase tracking-widest text-[#71717A] mt-1">
+                      UPTIME SLA
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-4  text-[10px] font-studio uppercase tracking-wider text-[#52525B]">
+                  <span>STAY CONNECTED</span>
+                  <span>42 COMPUTE NODES</span>
+                </div>
+              </div>
+            </div>
+
+            {/* ══ ROW 2: WHO WE ARE / WORKSPACE OVERVIEW (3-Col Hairline Row) ══ */}
+            <div className="grid grid-cols-1 lg:grid-cols-12  bg-[#141416]">
+              <div className="lg:col-span-3 p-6 sm:p-8  flex flex-col justify-between">
+                <h2 className="text-xl sm:text-2xl font-bold uppercase tracking-tight leading-tight text-white">
+                  Workspace <br /> Overview
+                </h2>
+                <button
+                  onClick={() => navigate("/applications")}
+                  className="mt-4 inline-flex items-center gap-2 text-xs text-[#A1A1AA] hover:text-white transition-colors w-fit"
+                >
+                  <span className="underline underline-offset-4">Explore</span>
+                  <span className="w-5 h-5 rounded-full bg-[#F4F4F6] text-[#111113] flex items-center justify-center">
+                    <ArrowUpRight size={11} />
+                  </span>
+                </button>
+              </div>
+
+              <div className="lg:col-span-6 p-6 sm:p-8  flex items-center">
+                <p className="text-sm sm:text-[16px] text-[#D4D4D8] leading-relaxed">
+                  <span className="text-[10px] font-studio uppercase tracking-[0.2em] text-[#71717A] mr-4">
+                    /ABOUT
+                  </span>
+                  Everything running across your Ethera cloud clusters, encrypted environment
+                  variables, and live deployment pipelines tailored to your team.
+                </p>
+              </div>
+
+              <div className="lg:col-span-3 p-6 sm:p-8 flex items-center justify-between">
+                <span className="text-[11px] font-studio uppercase tracking-wider text-[#71717A]">
+                  Our <br /> team
+                </span>
+                <div className="flex -space-x-2.5">
+                  {[pf1, pf2, pf5].map((img, i) => (
+                    <img
+                      key={i}
+                      src={img}
+                      alt="Member"
+                      className="w-9 h-9 rounded-full object-cover border-2 border-[#141416]"
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* ══ ROW 3: CIRCULAR FEATURE ROW (Dark 3-Col Hairline Grid) ══ */}
+            <div className="grid grid-cols-1 lg:grid-cols-12  bg-[#111113]">
+              {/* Left: Dashed Circle New Project */}
+              <div className="lg:col-span-3 p-6 sm:p-8  flex items-center justify-center">
+                <div className="w-40 h-40 rounded-full border border-dashed border-white/25 flex flex-col items-center justify-center text-center p-4">
+                  <p className="text-xs font-medium text-white mb-3">
+                    Create new <br /> project.
+                  </p>
+                  <button
+                    onClick={() => navigate("/projects/new")}
+                    className="inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1 rounded-full bg-[#1E1E22]  text-[10px] font-medium text-white hover:bg-[#F4F4F6] hover:text-[#111113] transition-colors"
+                  >
+                    <span>New</span>
+                    <span className="w-4 h-4 rounded-full bg-white text-[#111113] flex items-center justify-center">
+                      <Plus size={10} />
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Center: Pill Pipeline Activity Card */}
+              <div className="lg:col-span-6 p-6 sm:p-8  flex flex-col justify-between">
+                <div className="rounded-full  bg-[#161619] px-8 py-7 flex items-end gap-1.5 h-36">
+                  {activityBars.map((v, i) => (
+                    <div
+                      key={i}
+                      className="flex-1 rounded-full bg-[#CFA5F5]/75 hover:bg-[#CFA5F5] transition-colors"
+                      style={{ height: `${Math.min(100, Math.max(18, v))}%` }}
+                    />
+                  ))}
+                </div>
+                <div className="flex items-center justify-between mt-5">
+                  <p className="text-sm font-medium text-white">
+                    Real-time build &amp; deployment pipeline.
+                  </p>
+                  <button
+                    onClick={() => navigate("/deploy")}
+                    className="w-7 h-7 rounded-full bg-[#CFA5F5] text-[#121214] flex items-center justify-center hover:bg-[#c08ef0] transition-colors"
+                    aria-label="Go to deployments"
+                  >
+                    <ArrowRight size={13} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Right: Edge Network Circle */}
+              <div className="lg:col-span-3 p-6 sm:p-8 flex flex-col items-center justify-center text-center">
+                <div className="w-32 h-32 rounded-full border border-white/20 flex flex-col items-center justify-center mb-4">
+                  <span className="text-xl font-bold text-white">24</span>
+                  <span className="text-[10px] font-studio uppercase tracking-widest text-[#71717A]">
+                    REGIONS
+                  </span>
+                </div>
+                <p className="text-sm font-medium text-white">Edge network.</p>
+                <button
+                  onClick={() => navigate("/environments")}
+                  className="mt-1 inline-flex items-center gap-1.5 text-xs text-[#A1A1AA] hover:text-white"
+                >
+                  <span className="underline underline-offset-4">Environments</span>
+                  <ArrowUpRight size={11} />
                 </button>
               </div>
             </div>
 
-            {/* ══ BENTO GRID (Landing-Page Studio Layout) ══ */}
-            <div className="grid grid-cols-12 gap-5">
-
-              {/* ─── Row 1 Left (7 cols): Light #F3F3F5 Stepped Cluster Uptime Card ─── */}
-              <motion.div
-                className="col-span-12 lg:col-span-7"
-                initial={{ opacity: 0, y: 14 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.35 }}
-              >
-                <div className="relative rounded-[26px] bg-[#F3F3F5] text-[#121214] p-7 sm:p-8 h-full flex flex-col justify-between overflow-hidden">
-                  <div className="hidden sm:block absolute bottom-0 right-0 w-40 h-9 bg-[#121214] rounded-tl-[20px]" />
-
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div>
-                      <div className="inline-flex items-center gap-2 text-xs font-medium text-[#52525B] mb-2">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#121214]" />
-                        <span>System Uptime</span>
-                      </div>
-                      <div className="text-4xl sm:text-5xl font-medium tracking-[-0.03em] text-[#121214]">
-                        {dbStats.successRate}
-                      </div>
-                      <p className="text-xs text-[#52525B] mt-1.5">
-                        Primary Global Cluster · Last 30 days operational health
-                      </p>
-                    </div>
-
-                    <button
-                      onClick={() => navigate("/metrics")}
-                      className="inline-flex items-center gap-2 pl-2 pr-4 py-1.5 rounded-full bg-[#CFA5F5] text-[#121214] text-xs font-semibold hover:bg-[#c08ef0] transition-colors"
-                    >
-                      <span className="w-6 h-6 rounded-full bg-[#121214] text-white flex items-center justify-center">
-                        <ArrowRight size={12} />
-                      </span>
-                      <span>View Metrics</span>
-                    </button>
-                  </div>
-
-                  <div className="mt-8 relative z-10 pr-0 sm:pr-36">
-                    <div className="flex items-end gap-[3px] h-14 w-full">
-                      {activityBars.map((h, i) => (
-                        <div
-                          key={i}
-                          style={{ height: `${Math.max(14, h)}%` }}
-                          className="flex-1 rounded-[3px] bg-[#18181B]/85 hover:bg-[#CFA5F5] transition-colors"
-                        />
-                      ))}
-                    </div>
-                    <div className="flex justify-between text-[10.5px] text-[#71717A] mt-2.5 font-mono">
-                      <span>30 days ago</span>
-                      <span>Today</span>
-                    </div>
-                  </div>
-                </div>
-              </motion.div>
-
-              {/* ─── Row 1 Right (5 cols): 2x2 Asymmetric Dark Bento Stat Cards ─── */}
-              <div className="col-span-12 lg:col-span-5 grid grid-cols-2 gap-4">
-                {stats.map((s, i) => (
-                  <motion.div
-                    key={i}
-                    initial={{ opacity: 0, y: 14 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.35, delay: i * 0.06 }}
-                  >
-                    <StatCard {...s} onClick={() => navigate(i === 0 ? "/applications" : i === 1 ? "/deploy" : "/metrics")} />
-                  </motion.div>
-                ))}
-              </div>
-
-              {/* ─── Row 2 Left (7 cols): Recent Deployments ─── */}
-              <motion.div
-                className="col-span-12 lg:col-span-7"
-                initial={{ opacity: 0, y: 14 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.35, delay: 0.25 }}
-              >
-                <div className="bg-[#202024] border border-white/[0.06] rounded-[24px] h-full flex flex-col overflow-hidden">
-                  <div className="flex items-center justify-between px-6 py-5 border-b border-white/[0.06]">
-                    <div className="flex items-center gap-2.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#CFA5F5]" />
-                      <p className="text-[14px] font-medium text-white">Recent Deployments</p>
-                    </div>
-                    <button
-                      onClick={() => navigate("/deploy")}
-                      className="inline-flex items-center gap-1.5 text-xs text-[#A1A1AA] hover:text-[#CFA5F5] transition-colors font-medium"
-                    >
-                      <span>View all</span>
-                      <ArrowRight size={12} />
-                    </button>
-                  </div>
-
-                  <div className="flex flex-col divide-y divide-white/[0.05] flex-1">
-                    {recentDeploys.length === 0 && (
-                      <div className="px-6 py-8 text-[13px] text-[#71717A]">No deployments yet.</div>
-                    )}
-                    {recentDeploys.map((d, i) => (
-                      <div
-                        key={d.id || i}
-                        onClick={() => navigate(`/deploy?projectId=${d.projectId}`)}
-                        className="flex items-center gap-4 px-6 py-4 hover:bg-white/[0.03] cursor-pointer transition-colors group"
-                      >
-                        <StatusDot status={d.status} />
-                        <div className="flex-1 min-w-0">
-                          <p className="text-[13.5px] font-medium text-white truncate group-hover:text-[#CFA5F5] transition-colors">
-                            {d.name}
-                          </p>
-                          <div className="flex items-center gap-1.5 mt-1">
-                            <GitBranch size={10} className="text-[#71717A] shrink-0" />
-                            <span className="text-[11px] text-[#71717A] font-mono truncate">
-                              {d.branch} · {d.duration || "0s"}
-                            </span>
-                          </div>
-                        </div>
-                        <StatusBadge status={d.status} />
-                        <span className="text-[11px] text-[#71717A] w-20 text-right shrink-0 tabular-nums">
-                          {new Date(d.time).toLocaleDateString()}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </motion.div>
-
-              {/* ─── Row 2 Right (5 cols): Lavender Activity Card + Dark Env Card ─── */}
-              <div className="col-span-12 lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-5">
-                <motion.div
-                  initial={{ opacity: 0, y: 14 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.35, delay: 0.3 }}
-                >
-                  <div className="rounded-[24px] bg-[#CFA5F5] text-[#121214] p-6 flex flex-col justify-between">
-                    <div className="flex items-center justify-between mb-4">
-                      <div>
-                        <p className="text-xs font-medium text-[#121214]/70">Deployment Activity</p>
-                        <p className="text-lg font-semibold text-[#121214] mt-0.5">
-                          {dbStats.totalDeployments} deploys tracked
-                        </p>
-                      </div>
-                      <span className="w-8 h-8 rounded-full bg-[#121214] text-white flex items-center justify-center">
-                        <TrendingUp size={14} />
-                      </span>
-                    </div>
-                    <div className="flex items-end gap-1 h-12">
-                      {activityBars.map((v, i) => (
-                        <div
-                          key={i}
-                          className="flex-1 rounded-[3px] bg-[#121214]/80"
-                          style={{ height: `${Math.min(100, Math.max(16, v))}%` }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                </motion.div>
-
-                <motion.div
-                  initial={{ opacity: 0, y: 14 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.35, delay: 0.35 }}
-                >
-                  <div className="bg-[#202024] border border-white/[0.06] rounded-[24px] overflow-hidden">
-                    <div className="flex items-center justify-between px-6 py-4 border-b border-white/[0.06]">
-                      <p className="text-[13px] font-medium text-white">Environment Variables</p>
-                      <button
-                        onClick={() => navigate("/environments")}
-                        className="inline-flex items-center gap-1 text-[11.5px] text-[#CFA5F5] hover:underline font-medium"
-                      >
-                        Edit <ArrowRight size={11} />
-                      </button>
-                    </div>
-                    <div className="flex flex-col divide-y divide-white/[0.05]">
-                      {environmentPreview.length === 0 && (
-                        <div className="px-6 py-4 text-[11px] text-[#71717A]">No environment variables stored.</div>
-                      )}
-                      {environmentPreview.map((env) => (
-                        <div key={`${env.projectId}-${env.key}`} className="flex items-center justify-between px-6 py-3.5">
-                          <span className="text-[11.5px] font-mono text-[#CFA5F5] truncate">{env.key}</span>
-                          <span className="text-[11px] font-mono text-[#71717A] ml-2">{env.masked}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </motion.div>
-              </div>
-
-              {/* ─── Row 3: Projects Showcase Cards (Landing-Page Studio Style) ─── */}
-              <div className="col-span-12 mt-4">
-                <div className="flex items-center justify-between mb-6">
-                  <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#1B1B1E] border border-white/[0.06] text-xs text-[#A1A1AA]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#CFA5F5]" />
-                    <span>Projects</span>
-                    {!loading && <span className="text-white font-semibold ml-1">{projects.length}</span>}
-                  </div>
+            {/* ══ ROW 4: LIGHT #F4F4F6 METRICS & FLEET GRID (Matching Reference Middle Block) ══ */}
+            <div className="grid grid-cols-1 lg:grid-cols-12  bg-[#F4F4F6] text-[#111113]">
+              {/* Left Rail: WHY ETHERA? + Big Tabular Number */}
+              <div className="lg:col-span-3 p-6 sm:p-8  flex flex-col justify-between min-h-[320px]">
+                <div>
+                  <h2 className="text-2xl font-bold uppercase tracking-tight leading-[1.08]">
+                    Why <br /> Choose <br /> Ethera?
+                  </h2>
                   <button
-                    onClick={() => navigate("/applications")}
-                    className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#202024] border border-white/[0.08] hover:border-[#CFA5F5]/40 text-xs font-medium text-white transition-colors"
+                    onClick={() => navigate("/metrics")}
+                    className="mt-4 inline-flex items-center gap-2 text-xs font-medium text-[#52525B] hover:text-[#111113]"
                   >
-                    <span>View all</span>
-                    <ArrowRight size={12} />
+                    <span className="underline underline-offset-4">Read more</span>
+                    <span className="w-5 h-5 rounded-full bg-[#111113] text-white flex items-center justify-center">
+                      <ArrowDown size={11} />
+                    </span>
                   </button>
                 </div>
 
+                <div className="pt-8">
+                  <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[#52525B] mb-1">
+                    <span>TOTAL DEPLOYS</span>
+                    <span className="text-[#9333EA] font-bold">/NOW</span>
+                  </div>
+                  <div className="flex items-end justify-between">
+                    <svg className="w-24 h-8 text-[#9333EA]" viewBox="0 0 100 32" fill="none">
+                      <polyline
+                        points="0,26 20,18 38,24 58,10 78,16 100,4"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        fill="none"
+                      />
+                    </svg>
+                    <span className="text-4xl font-bold tracking-tight leading-none">
+                      {dbStats.totalDeployments}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Center: DIVERSE FLEET Pie Sector Diagram */}
+              <div className="lg:col-span-4 p-6 sm:p-8  flex flex-col justify-between">
+                <p className="text-xs font-bold uppercase tracking-[0.12em]">DIVERSE FLEET.</p>
+
+                <div className="relative my-6 flex items-center justify-center">
+                  <svg viewBox="0 0 180 180" className="w-44 h-44">
+                    <circle
+                      cx="90"
+                      cy="90"
+                      r="70"
+                      fill="none"
+                      stroke="#9333EA"
+                      strokeWidth="1.2"
+                    />
+                    <line x1="90" y1="90" x2="90" y2="20" stroke="#9333EA" strokeWidth="1.2" />
+                    <line x1="90" y1="90" x2="152" y2="122" stroke="#9333EA" strokeWidth="1.2" />
+                    <line x1="90" y1="90" x2="34" y2="132" stroke="#9333EA" strokeWidth="1.2" />
+                  </svg>
+                  <div className="absolute top-2 left-4 text-[10px] font-studio">
+                    <span className="font-bold text-xs">{fleetStats.otherPct}%</span>
+                    <br />
+                    <span className="text-[#71717A]">IDLE/OTHER</span>
+                  </div>
+                  <div className="absolute right-2 top-1/2 text-[10px] font-studio">
+                    <span className="font-bold text-xs">{fleetStats.runningPct}%</span>
+                    <br />
+                    <span className="text-[#71717A]">RUNNING</span>
+                  </div>
+                  <div className="absolute bottom-2 left-6 text-[10px] font-studio">
+                    <span className="font-bold text-xs">{fleetStats.buildingPct}%</span>
+                    <br />
+                    <span className="text-[#71717A]">BUILDING</span>
+                  </div>
+                </div>
+
+                <div className="text-[10px] font-studio uppercase tracking-wider text-[#71717A] flex justify-between">
+                  <span>AVG BUILD: {dbStats.avgBuildTime}</span>
+                  <span>SUCCESS: {dbStats.successRate}</span>
+                </div>
+              </div>
+
+              {/* Right: Recent Deployments + 24/7 Coral CTA */}
+              <div className="lg:col-span-5 flex flex-col">
+                <div className="p-6 sm:p-8  flex-1 flex flex-col justify-between">
+                  <div className="flex items-center justify-between mb-4">
+                    <p className="text-xs font-bold uppercase tracking-[0.12em]">
+                      RECENT DEPLOYMENTS.
+                    </p>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeployPage((p) => (p - 1 + Math.max(1, recentDeploys.length)) % Math.max(1, recentDeploys.length))
+                        }
+                        className="w-6 h-6 rounded-full border border-black/15 flex items-center justify-center hover:bg-[#111113] hover:text-white transition-colors"
+                        aria-label="Previous deploy"
+                      >
+                        <ArrowLeft size={11} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeployPage((p) => (p + 1) % Math.max(1, recentDeploys.length))
+                        }
+                        className="w-6 h-6 rounded-full border border-black/15 flex items-center justify-center hover:bg-[#111113] hover:text-white transition-colors"
+                        aria-label="Next deploy"
+                      >
+                        <ArrowRight size={11} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {activeDeploy ? (
+                    <div
+                      onClick={() => navigate(`/deploy?projectId=${activeDeploy.projectId}`)}
+                      className="cursor-pointer p-4 bg-white  flex items-center justify-between gap-3 hover:border-black/30 transition-colors"
+                    >
+                      <div>
+                        <p className="text-sm font-bold text-[#111113]">{activeDeploy.name}</p>
+                        <p className="text-[11px] font-studio text-[#71717A] mt-0.5">
+                          {activeDeploy.branch} · {activeDeploy.duration || "0s"}
+                        </p>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-full bg-[#111113] text-white text-[10px] font-studio uppercase">
+                        {activeDeploy.status}
+                      </span>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[#71717A]">No deployments yet.</p>
+                  )}
+                </div>
+
+                {/* Bottom Split: Dark Security Cell + Light Coral CTA Cell */}
+                <div className="grid grid-cols-1 sm:grid-cols-2">
+                  <div className="bg-[#18181B] text-white p-6 flex flex-col justify-between">
+                    <span className="text-[9px] font-studio uppercase tracking-[0.2em] text-[#A1A1AA]">
+                      SECURITY FIRST
+                    </span>
+                    <p className="text-sm font-semibold my-3 leading-snug">
+                      Encrypted env vars &amp; zero-downtime rollbacks.
+                    </p>
+                    <button
+                      onClick={() => navigate("/environments")}
+                      className="text-[10px] font-studio uppercase tracking-wider text-white/80 hover:text-white inline-flex items-center gap-1"
+                    >
+                      <span>View Env</span>
+                      <ArrowRight size={10} />
+                    </button>
+                  </div>
+
+                  <div className="p-6 flex flex-col justify-between bg-[#F4F4F6]">
+                    <div>
+                      <span className="text-[10px] font-studio uppercase tracking-wider text-[#52525B]">
+                        24/7 AVAILABILITY
+                      </span>
+                      <p className="text-sm font-semibold text-[#111113] mt-1.5 leading-snug">
+                        Ready to ship a new build?
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={deployingQuick}
+                      onClick={handleQuickDeploy}
+                      className="mt-4 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-[#CFA5F5] hover:bg-[#c08ef0] text-[#121214] text-[11px] font-bold uppercase tracking-wider transition-colors disabled:opacity-60"
+                    >
+                      <span>{deployingQuick ? "Deploying…" : "Deploy Now"}</span>
+                      <Plus size={11} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* ══ ROW 5: HOW IT WORKS + ACTIVE PROJECTS GRID ══ */}
+            <div id="projects-grid" className="grid grid-cols-1 lg:grid-cols-12 bg-[#111113]">
+              <div className="lg:col-span-3 p-6 sm:p-8  flex flex-col justify-between">
+                <div>
+                  <h2 className="text-2xl font-bold uppercase tracking-tight leading-tight text-white">
+                    Active <br /> Projects:
+                  </h2>
+                  <button
+                    onClick={() => navigate("/applications")}
+                    className="mt-4 inline-flex items-center gap-2 text-xs text-[#A1A1AA] hover:text-white"
+                  >
+                    <span className="underline underline-offset-4">View all</span>
+                    <span className="w-5 h-5 rounded-full bg-[#F4F4F6] text-[#111113] flex items-center justify-center">
+                      <ArrowUpRight size={11} />
+                    </span>
+                  </button>
+                </div>
+
+                <div className="mt-8 space-y-2 text-[11px] font-studio text-[#71717A] uppercase tracking-wider">
+                  <p className="text-white">1. CONNECT REPO</p>
+                  <p>2. CONFIGURE ENV</p>
+                  <p>3. DEPLOY GLOBALLY</p>
+                </div>
+              </div>
+
+              <div className="lg:col-span-9 p-6 sm:p-8">
+                {/* Dynamic Search & Status Filter Bar */}
+                {!loading && projects.length > 0 && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {["ALL", "RUNNING", "BUILDING", "FAILED"].map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => setStatusFilter(st)}
+                          className={`px-3 py-1 rounded-full text-[10px] font-semibold uppercase tracking-wider transition-colors ${
+                            statusFilter === st
+                              ? "bg-[#CFA5F5] text-[#121214]"
+                              : "bg-[#161619] text-[#A1A1AA] hover:text-white"
+                          }`}
+                        >
+                          {st}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="relative w-full sm:w-56">
+                      <Search size={12} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#71717A]" />
+                      <input
+                        type="text"
+                        value={projectSearch}
+                        onChange={(e) => setProjectSearch(e.target.value)}
+                        placeholder="Filter projects..."
+                        className="w-full pl-8 pr-3 py-1.5 rounded-full bg-[#161619] text-xs text-white placeholder-[#71717A] focus:outline-none focus:ring-1 focus:ring-[#CFA5F5]/60"
+                      />
+                    </div>
+                  </div>
+                )}
+
                 {loading && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 pb-10">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     {[1, 2, 3].map((i) => (
-                      <div key={i} className="h-44 bg-[#202024] border border-white/[0.06] rounded-[22px] animate-pulse" />
+                      <div key={i} className="h-44 bg-[#161619]  animate-pulse" />
                     ))}
                   </div>
                 )}
 
                 {!loading && projects.length === 0 && (
-                  <BentoCard hover={false} className="flex flex-col items-center justify-center py-20 border-dashed mb-10">
-                    <div className="w-12 h-12 rounded-xl bg-white/[0.04] border border-white/[0.06] flex items-center justify-center mb-5">
-                      <Rocket size={20} className="text-[#71717A]" />
-                    </div>
-                    <p className="text-[14px] font-medium text-white mb-2">No projects yet</p>
-                    <p className="text-[13px] text-[#71717A] mb-6">Deploy your first application</p>
-                    <GlassButton variant="primary" onClick={() => navigate("/projects/new")}>
-                      <Plus size={14} /> Create project
-                    </GlassButton>
-                  </BentoCard>
+                  <div className="border border-dashed border-white/20 p-10 text-center">
+                    <Rocket size={20} className="mx-auto mb-3 text-[#71717A]" />
+                    <p className="text-sm font-medium text-white mb-2">No projects yet</p>
+                    <button
+                      onClick={() => navigate("/projects/new")}
+                      className="mt-2 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#F4F4F6] text-[#111113] text-xs font-semibold"
+                    >
+                      <Plus size={13} /> Create Project
+                    </button>
+                  </div>
                 )}
 
-                {!loading && projects.length > 0 && (
-                  <motion.div
-                    className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 pb-10"
-                    initial="hidden"
-                    animate="show"
-                    variants={{ hidden: { opacity: 0 }, show: { opacity: 1, transition: { staggerChildren: 0.06 } } }}
-                  >
-                    {projects.map((p) => (
-                      <motion.div
+                {!loading && projects.length > 0 && filteredProjects.length === 0 && (
+                  <div className="bg-[#141416] rounded-2xl p-8 text-center text-xs text-[#A1A1AA]">
+                    No projects match your current filter.
+                  </div>
+                )}
+
+                {!loading && filteredProjects.length > 0 && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                    {filteredProjects.map((p) => (
+                      <div
                         key={p.id}
-                        variants={{ hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }}
+                        onClick={() => navigate(`/deploy?projectId=${p.id}`)}
+                        className="group cursor-pointer bg-[#141416] hover:bg-[#19191D] rounded-2xl p-6 flex flex-col justify-between min-h-[190px] transition-colors"
                       >
-                        <div
-                          onClick={() => navigate(`/deploy?projectId=${p.id}`)}
-                          className="group cursor-pointer bg-[#202024] border border-white/[0.06] hover:border-[#CFA5F5]/40 rounded-[22px] p-6 flex flex-col justify-between min-h-[210px] transition-all duration-300"
-                        >
-                          <div>
-                            <div className="flex items-center justify-between gap-2 mb-5">
-                              <span className="px-2.5 py-1 rounded-full bg-[#121214] border border-white/[0.06] text-[10.5px] font-mono text-[#A1A1AA] inline-flex items-center gap-1.5">
-                                <GitBranch size={10} />
-                                {p.branch}
-                              </span>
-                              <StatusBadge status={p.status} />
-                            </div>
-
-                            <h3 className="text-xl font-medium text-white group-hover:text-[#CFA5F5] transition-colors tracking-tight">
-                              {p.name}
-                            </h3>
-                            <p className="text-xs text-[#71717A] mt-1.5">
-                              Deployed on Ethera Global Edge Network
-                            </p>
-                          </div>
-
-                          <div className="mt-7 pt-4 border-t border-white/[0.06] flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5">
-                              {[
-                                { icon: Terminal, label: "Logs", fn: () => navigate(`/deploy?projectId=${p.id}`) },
-                                { icon: History, label: "Deploys", fn: () => navigate(`/deploy?projectId=${p.id}`) },
-                                { icon: Settings, label: "Config", fn: () => navigate(`/settings?projectId=${p.id}`) },
-                              ].map(({ icon: Icon, label, fn }) => (
-                                <button
-                                  key={label}
-                                  onClick={(e) => { e.stopPropagation(); fn(); }}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#161619] hover:bg-white/[0.08] text-[10.5px] text-[#A1A1AA] hover:text-white transition-colors"
-                                >
-                                  <Icon size={11} />
-                                  <span>{label}</span>
-                                </button>
-                              ))}
-                            </div>
-
-                            <span className="w-8 h-8 rounded-full bg-[#2A2A2F] text-white group-hover:bg-[#CFA5F5] group-hover:text-[#121214] flex items-center justify-center transition-colors shrink-0">
-                              <ArrowRight size={14} />
+                        <div>
+                          <div className="flex items-center justify-between gap-2 mb-4">
+                            <span className="inline-flex items-center gap-1.5 text-[10px] font-studio text-[#A1A1AA]">
+                              <GitBranch size={10} />
+                              {p.branch}
                             </span>
+                            <StatusBadge status={p.status} />
                           </div>
+                          <h3 className="text-lg font-semibold text-white group-hover:text-[#CFA5F5] transition-colors">
+                            {p.name}
+                          </h3>
                         </div>
-                      </motion.div>
+
+                        <div className="mt-6 pt-4  flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            {[
+                              { icon: Terminal, label: "Logs", fn: () => navigate(`/deploy?projectId=${p.id}`) },
+                              { icon: History, label: "Deploys", fn: () => navigate(`/deploy?projectId=${p.id}`) },
+                              { icon: Settings, label: "Config", fn: () => navigate(`/settings?projectId=${p.id}`) },
+                            ].map(({ icon: Icon, label, fn }) => (
+                              <button
+                                key={label}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  fn();
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full  text-[10px] text-[#A1A1AA] hover:text-white hover:border-white/30 transition-colors"
+                              >
+                                <Icon size={10} />
+                                {label}
+                              </button>
+                            ))}
+                          </div>
+                          <span className="w-6 h-6 rounded-full bg-[#CFA5F5] text-[#121214] flex items-center justify-center group-hover:bg-[#c08ef0] transition-colors">
+                            <ArrowUpRight size={12} />
+                          </span>
+                        </div>
+                      </div>
                     ))}
-                  </motion.div>
+                  </div>
+                )}
+
+                {environmentPreview.length > 0 && (
+                  <div className="mt-6  bg-[#141416] px-5 py-3 flex flex-wrap items-center justify-between gap-4">
+                    <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#71717A]">
+                      /ACTIVE ENV KEYS
+                    </span>
+                    <div className="flex flex-wrap items-center gap-4">
+                      {environmentPreview.map((env) => (
+                        <span
+                          key={`${env.projectId}-${env.key}`}
+                          className="text-[11px] text-[#D4D4D8]"
+                        >
+                          <span className="text-[#CFA5F5] font-semibold">{env.key}</span>={env.masked}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
                 )}
               </div>
             </div>
